@@ -1,0 +1,7 @@
+# Zephra — https://zephra.fixarestudio.com
+User-agent: *
+Allow: /
+Disallow: /vault
+Disallow: /mobile-preview.html
+
+Sitemap: https://zephra.fixarestudio.com/sitemap.xml

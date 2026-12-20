@@ -1,0 +1,5 @@
+# SPA fallback — every path without a matching file serves the app.
+# Existing files (robots.txt, sitemap.xml, images, /assets/*) are always
+# served first, so this only catches client-side routes like /explorer and /vault.
+# Picked up automatically by Cloudflare Pages and Netlify.
+/*    /index.html   200

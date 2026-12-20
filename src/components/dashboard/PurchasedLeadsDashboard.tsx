@@ -1,0 +1,435 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Calendar,
+  CreditCard,
+  Download,
+  ExternalLink,
+  Mail,
+  MapPin,
+  Phone,
+  RefreshCw,
+  ShieldCheck,
+  ShoppingBag,
+  Users,
+} from 'lucide-react';
+import { fetchOrderLeads, fetchOrders, recordDownload } from '@/lib/api';
+import type { Order, OrderLead } from '@/lib/database';
+import { EmptyState, ErrorBanner, LeadCardSkeleton, Spinner } from '@/components/ui/primitives';
+import { cn } from '@/lib/cn';
+
+interface DashboardProps {
+  userEmail?: string;
+  /** Bumped after a new order so this view reloads. */
+  refreshToken?: number;
+}
+
+function statusBadge(status: string): string {
+  switch (status) {
+    case 'fulfilled':
+    case 'delivered':
+      return 'badge-ok';
+    case 'pending_payment':
+      return 'badge-warn';
+    case 'payment_failed':
+    case 'cancelled':
+      return 'badge-bad';
+    default:
+      return 'badge-info';
+  }
+}
+
+function csvEscape(value: unknown): string {
+  const s = String(value ?? '');
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+const hasValue = (v?: string | null) => !!v && v !== 'N/A' && v.trim() !== '';
+
+export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
+  userEmail,
+  refreshToken = 0,
+}) => {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [leadsByOrder, setLeadsByOrder] = useState<Record<number, OrderLead[]>>({});
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [leadsLoading, setLeadsLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await fetchOrders();
+    setLoading(false);
+
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    setError('');
+    const list = res.data ?? [];
+    setOrders(list);
+
+    if (list.length > 0) {
+      setSelectedId((prev) => (prev === null || !list.some((o) => o.id === prev) ? list[0].id : prev));
+    } else {
+      setSelectedId(null);
+      setLeadsByOrder({});
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, refreshToken]);
+
+  // Load leads for the selected order
+  useEffect(() => {
+    if (selectedId === null) return;
+    let alive = true;
+    setLeadsLoading(true);
+    void (async () => {
+      const res = await fetchOrderLeads(selectedId);
+      if (!alive) return;
+      setLeadsLoading(false);
+      if (res.data) {
+        setLeadsByOrder((prev) => ({ ...prev, [selectedId]: res.data! }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [selectedId]);
+
+  const selectedOrder = orders.find((o) => o.id === selectedId) ?? null;
+  const activeLeads = selectedId ? (leadsByOrder[selectedId] ?? []) : [];
+
+  const downloadCsv = async () => {
+    if (!selectedOrder || activeLeads.length === 0) return;
+
+    const headers = [
+      'Name',
+      'Category',
+      'Phone',
+      'Email',
+      'Website',
+      'Address',
+      'City',
+      'Country',
+      'Rating',
+      'Reviews',
+      'Owner',
+      'Key Contacts',
+    ];
+
+    const rows = activeLeads.map((l) =>
+      [
+        l.name,
+        l.standard_category || l.main_category || l.category,
+        l.phone,
+        l.email,
+        l.website,
+        l.address,
+        l.city,
+        l.country,
+        l.rating,
+        l.reviews,
+        l.owner_name,
+        (l.contacts ?? [])
+          .map((c) => [c.name, c.role, c.email, c.phone].filter(Boolean).join(' | '))
+          .join(' ; '),
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+
+    const csv = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+    const link = document.createElement('a');
+    link.setAttribute('href', encodeURI(csv));
+    link.setAttribute('download', `Zephra_order_${selectedOrder.id}_leads.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    void recordDownload(selectedOrder.id);
+  };
+
+  return (
+    <div className="viewport-page mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+      {/* Header */}
+      <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="space-y-2">
+          <span className="badge badge-gold">
+            <ShieldCheck className="h-3 w-3" /> Private vault
+          </span>
+          <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+            Purchased leads
+          </h1>
+          <p className="text-xs text-mute">
+            {userEmail ? (
+              <>
+                Signed in as <span className="font-medium text-ink">{userEmail}</span>
+              </>
+            ) : (
+              'Unmasked contact details for your orders'
+            )}
+          </p>
+        </div>
+
+        <div className="flex gap-2.5">
+          <button
+            onClick={() => void load()}
+            className="btn btn-ghost btn-sm"
+            aria-label="Refresh orders"
+          >
+            <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+          <button
+            onClick={downloadCsv}
+            disabled={!selectedOrder || activeLeads.length === 0}
+            className="btn btn-primary btn-sm"
+          >
+            <Download className="h-4 w-4" />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner message={error} onRetry={() => void load()} />
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="mt-6">
+        {loading ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card space-y-3 p-4">
+                <div className="flex justify-between">
+                  <LeadCardSkeleton />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : orders.length === 0 ? (
+          <EmptyState
+            icon={<ShoppingBag className="h-6 w-6" />}
+            title="No orders yet"
+            description="Open the map explorer, pick a category and volume, then review your order. Unlocked contacts will appear here."
+          />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Orders — horizontal snap rail on mobile, stacked list on desktop */}
+            <div className="lg:col-span-4 xl:col-span-3">
+              <h2 className="mb-3 px-1 text-[11px] font-bold uppercase tracking-[0.1em] text-mute">
+                Orders ({orders.length})
+              </h2>
+
+              <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 no-scrollbar sm:-mx-6 sm:px-6 lg:mx-0 lg:block lg:space-y-2.5 lg:overflow-visible lg:px-0 lg:pb-0">
+                {orders.map((o) => (
+                  <button
+                    key={o.id}
+                    onClick={() => setSelectedId(o.id)}
+                    aria-current={selectedId === o.id}
+                    className={cn(
+                      'w-[76vw] max-w-[320px] shrink-0 snap-start rounded-xl border p-4 text-left transition-all duration-200 ease-out active:scale-[.98] lg:w-full',
+                      selectedId === o.id
+                        ? 'border-gold bg-gold/[0.07] shadow-glow'
+                        : 'border-line bg-surface hover:border-line2',
+                    )}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-mute">Order #{o.id}</span>
+                      <span className={cn('badge', statusBadge(o.status))}>
+                        {o.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+
+                    <div className="text-base font-bold text-ink">
+                      {(o.total_leads || 0).toLocaleString()}{' '}
+                      <span className="text-xs font-medium text-mute">leads</span>
+                    </div>
+
+                    <div className="mt-1 truncate text-[11px] text-mute">
+                      {o.filters_applied?.category || 'All Categories'}
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5 text-[10px] text-mute">
+                      <span className="flex items-center gap-1">
+                        <CreditCard className="h-3 w-3" />
+                        PKR {Number(o.total_price_pkr || 0).toLocaleString()}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Calendar className="h-3 w-3" />
+                        {new Date(o.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Leads */}
+            <div className="lg:col-span-8 xl:col-span-9">
+              <div className="mb-3 flex items-center justify-between gap-3 px-1">
+                <h2 className="text-[11px] font-bold uppercase tracking-[0.1em] text-mute">
+                  {leadsLoading ? (
+                    <span className="flex items-center gap-2">
+                      <Spinner className="h-3.5 w-3.5" /> Loading leads…
+                    </span>
+                  ) : (
+                    `${activeLeads.length.toLocaleString()} unlocked lead${
+                      activeLeads.length === 1 ? '' : 's'
+                    }${selectedOrder ? ` · Order #${selectedOrder.id}` : ''}`
+                  )}
+                </h2>
+                {!leadsLoading && activeLeads.length > 0 && (
+                  <span className="badge badge-gold hidden sm:inline-flex">Contacts decrypted</span>
+                )}
+              </div>
+
+              {!leadsLoading && activeLeads.length === 0 && (
+                <EmptyState
+                  icon={<Users className="h-6 w-6" />}
+                  title="No lead records for this order"
+                  description={
+                    selectedOrder?.status === 'pending_payment'
+                      ? 'This order is still awaiting payment.'
+                      : 'Records will appear here once fulfilment completes.'
+                  }
+                />
+              )}
+
+              {leadsLoading && (
+                <div className="space-y-3">
+                  {[0, 1, 2].map((i) => (
+                    <LeadCardSkeleton key={i} />
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {activeLeads.map((lead, idx) => {
+                  const contacts = (lead.contacts ?? []).filter(
+                    (c) => hasValue(c.name) || hasValue(c.email) || hasValue(c.phone),
+                  );
+
+                  return (
+                    <article
+                      key={`${lead.place_id ?? idx}-${idx}`}
+                      className="card card-hover p-4 sm:p-5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="badge badge-gold">
+                            {lead.standard_category || lead.main_category || lead.category || 'Business'}
+                          </span>
+                          <h3 className="mt-2 flex items-center gap-2 text-sm font-bold text-ink sm:text-base">
+                            <span className="truncate">{lead.name}</span>
+                            {hasValue(lead.website) && (
+                              <a
+                                href={lead.website}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                className="shrink-0 text-mute transition-colors hover:text-gold"
+                                aria-label={`Open website for ${lead.name}`}
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </h3>
+                          <p className="mt-1 flex items-start gap-1.5 text-[11px] leading-relaxed text-mute sm:text-xs">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-dim" />
+                            <span>
+                              {hasValue(lead.address)
+                                ? lead.address
+                                : [lead.city, lead.country].filter(Boolean).join(', ') ||
+                                  'Address on file'}
+                            </span>
+                          </p>
+                        </div>
+
+                        {(hasValue(lead.rating) || hasValue(lead.reviews)) && (
+                          <div className="hidden shrink-0 text-right sm:block">
+                            {hasValue(lead.rating) && (
+                              <div className="text-sm font-bold text-warn">★ {lead.rating}</div>
+                            )}
+                            {hasValue(lead.reviews) && (
+                              <div className="text-[10px] text-dim">{lead.reviews} reviews</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Contact actions */}
+                      <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-line pt-3.5 sm:grid-cols-2">
+                        {hasValue(lead.phone) ? (
+                          <a href={`tel:${lead.phone}`} className="btn btn-ghost justify-start">
+                            <Phone className="h-3.5 w-3.5 text-gold" />
+                            <span className="truncate">{lead.phone}</span>
+                          </a>
+                        ) : (
+                          <div className="btn btn-ghost cursor-default justify-start opacity-60">
+                            <Phone className="h-3.5 w-3.5" />
+                            <span>No phone on file</span>
+                          </div>
+                        )}
+
+                        {hasValue(lead.email) ? (
+                          <a href={`mailto:${lead.email}`} className="btn btn-ghost justify-start">
+                            <Mail className="h-3.5 w-3.5 text-info" />
+                            <span className="truncate">{lead.email}</span>
+                          </a>
+                        ) : (
+                          <div className="btn btn-ghost cursor-default justify-start opacity-60">
+                            <Mail className="h-3.5 w-3.5" />
+                            <span>No email on file</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {contacts.length > 0 && (
+                        <div className="mt-3.5 space-y-1.5 border-t border-line pt-3.5">
+                          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-mute">
+                            Key people ({contacts.length})
+                          </span>
+                          <ul className="space-y-1.5">
+                            {contacts.map((c, i) => (
+                              <li
+                                key={i}
+                                className="inset-panel flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px]"
+                              >
+                                <span className="font-semibold text-ink">{c.name}</span>
+                                {hasValue(c.role) && <span className="text-mute">{c.role}</span>}
+                                {hasValue(c.email) && (
+                                  <a
+                                    href={`mailto:${c.email}`}
+                                    className="truncate text-info hover:underline"
+                                  >
+                                    {c.email}
+                                  </a>
+                                )}
+                                {hasValue(c.phone) && (
+                                  <a href={`tel:${c.phone}`} className="text-gold hover:underline">
+                                    {c.phone}
+                                  </a>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default PurchasedLeadsDashboard;

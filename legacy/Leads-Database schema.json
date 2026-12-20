@@ -1,0 +1,232 @@
+[
+  {
+    "jsonb_agg": [
+      {
+        "table": "leads",
+        "columns": [
+          {
+            "name": "id",
+            "type": "bigint",
+            "default": null,
+            "nullable": false
+          },
+          {
+            "name": "place_id",
+            "type": "text",
+            "default": null,
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "query",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "is_spending_on_ads",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "reviews",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "rating",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "first_review",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "website",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "phone",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "can_claim",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "email",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "linkedin",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "twitter",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "facebook",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "youtube",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "instagram",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "owner_name",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "main_category",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "workday_timing",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "is_temporarily_closed",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "address",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "review_keywords",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "link",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "contacts_count",
+            "type": "integer",
+            "default": "0",
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone",
+            "default": "now()",
+            "nullable": true
+          },
+          {
+            "name": "latitude",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "longitude",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          }
+        ]
+      },
+      {
+        "table": "contacts",
+        "columns": [
+          {
+            "name": "id",
+            "type": "bigint",
+            "default": null,
+            "nullable": false
+          },
+          {
+            "name": "lead_place_id",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "name",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "role",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "email",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "phone",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "linkedin",
+            "type": "text",
+            "default": null,
+            "nullable": true
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone",
+            "default": "now()",
+            "nullable": true
+          }
+        ]
+      }
+    ]
+  }
+]
