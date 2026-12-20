@@ -2,18 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
-  CreditCard,
   Lock,
   ShieldCheck,
   Smartphone,
-  TestTube,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { confirmPayment, createOrder, fetchPricingTiers } from '@/lib/api';
+import { confirmPayment, createOrder, fetchPricingTiers, initiatePayment, submitGatewayForm } from '@/lib/api';
 import type { Order, PricingTier } from '@/lib/database';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner, ErrorBanner, Stat } from '@/components/ui/primitives';
-import { cn } from '@/lib/cn';
 
 export interface CheckoutInput {
   leadCount: number;
@@ -30,15 +27,8 @@ interface CheckoutModalProps {
 }
 
 type Step = 'review' | 'processing' | 'done';
-type Method = 'test' | 'jazzcash' | 'stripe';
 
 const USD_RATE = 280;
-
-const METHODS: { id: Method; title: string; sub: string; icon: React.ReactNode }[] = [
-  { id: 'test', title: 'Test', sub: 'No charge', icon: <TestTube className="h-4 w-4" /> },
-  { id: 'jazzcash', title: 'JazzCash', sub: 'Pakistan', icon: <Smartphone className="h-4 w-4" /> },
-  { id: 'stripe', title: 'Card', sub: 'Global', icon: <CreditCard className="h-4 w-4" /> },
-];
 
 function priceFor(count: number, tiers: PricingTier[]): number {
   if (tiers.length === 0) return count * 5;
@@ -56,7 +46,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onOrderComplete,
 }) => {
   const [step, setStep] = useState<Step>('review');
-  const [paymentMethod, setPaymentMethod] = useState<Method>('test');
   const [mobileNumber, setMobileNumber] = useState('');
   const [tiers, setTiers] = useState<PricingTier[]>([]);
   const [error, setError] = useState('');
@@ -69,7 +58,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setError('');
     setStatus('');
     setResult(null);
-    setPaymentMethod('test');
     setMobileNumber('');
     void (async () => {
       const res = await fetchPricingTiers();
@@ -91,7 +79,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     e.preventDefault();
     setError('');
 
-    if (paymentMethod === 'jazzcash' && !/^\d{10,12}$/.test(mobileNumber.replace(/\s/g, ''))) {
+    if (!/^\d{10,12}$/.test(mobileNumber.replace(/\s/g, ''))) {
       setError('Enter a valid JazzCash mobile number, e.g. 03001234567.');
       return;
     }
@@ -103,13 +91,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         lead_count: input.leadCount,
         category: input.category,
         polygon_geojson: input.polygon,
-        payment_method: paymentMethod,
+        payment_method: 'jazzcash',
       });
 
       if (created.error || !created.data) {
         setError(created.error ?? 'Could not create the order.');
         setStep('review');
         setStatus('');
+        return;
+      }
+
+      // Live mode routes through the gateway: the server signs a hosted-checkout
+      // form and we POST it as a real navigation. Test mode keeps the old path,
+      // where confirm-payment fakes the payment locally.
+      setStatus('Preparing payment…');
+      const prepared = await initiatePayment(created.data.order.id, mobileNumber);
+
+      if (prepared.error || !prepared.data) {
+        setError(
+          (prepared.error ?? 'Could not prepare the payment.') +
+            ' Your order was created but not fulfilled — you can retry from the vault.',
+        );
+        setStep('review');
+        setStatus('');
+        return;
+      }
+
+      if (prepared.data.mode === 'jazzcash' && prepared.data.form_action && prepared.data.fields) {
+        // Full page navigation away from the SPA — the return leg re-enters at
+        // /vault, so nothing after this line runs for a JazzCash payment.
+        setStatus('Opening JazzCash…');
+        submitGatewayForm(prepared.data.form_action, prepared.data.fields);
         return;
       }
 
@@ -198,7 +210,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               label="Charged"
               value={`PKR ${Number(result.order.total_price_pkr).toLocaleString()}`}
             />
-            <Stat label="Status" value={result.order.status} accent />
+            <Stat label="Payment" value="Confirmed" accent />
           </div>
         </div>
       ) : (
@@ -233,77 +245,51 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
           </div>
 
-          {/* Payment method */}
+          {/* Payment method — JazzCash is the only method offered */}
           <div>
             <span className="label">Payment method</span>
-            <div className="grid grid-cols-3 gap-2">
-              {METHODS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id)}
-                  aria-pressed={paymentMethod === m.id}
-                  className={cn(
-                    'flex flex-col items-center gap-1 rounded-xl border px-2 py-3 transition-all duration-200 ease-out active:scale-[.97]',
-                    paymentMethod === m.id
-                      ? 'border-gold bg-gold/10 text-ink shadow-glow'
-                      : 'border-line bg-obsidian text-mute hover:border-line2 hover:text-ink',
-                  )}
-                >
-                  <span className={paymentMethod === m.id ? 'text-gold' : 'text-dim'}>
-                    {m.icon}
-                  </span>
-                  <span className="text-[11px] font-bold leading-none">{m.title}</span>
-                  <span className="text-[9px] leading-none text-dim">{m.sub}</span>
-                </button>
-              ))}
+            <div className="flex items-center gap-3 rounded-xl border border-gold bg-gold/10 px-3.5 py-3 shadow-glow">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-obsidian text-gold">
+                <Smartphone className="h-4 w-4" />
+              </span>
+              <span className="flex-1">
+                <span className="block text-[12px] font-bold leading-tight text-ink">JazzCash</span>
+                <span className="block text-[10px] leading-tight text-dim">
+                  Mobile wallet · Pakistan
+                </span>
+              </span>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-ok" aria-label="Selected" />
             </div>
           </div>
 
-          {paymentMethod === 'test' && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-gold/30 bg-gold/10 px-3.5 py-3 text-[11px] leading-relaxed text-ink">
-              <TestTube className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
-              <span>
-                Sandbox mode — the order is created and fulfilled without a real charge. Set{' '}
-                <code className="font-semibold text-gold">PAYMENT_MODE=live</code> to require a
-                gateway webhook instead.
-              </span>
-            </div>
-          )}
+          <div>
+            <label className="label" htmlFor="jazzcash-number">
+              JazzCash mobile number
+            </label>
+            <input
+              id="jazzcash-number"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel"
+              placeholder="03001234567"
+              value={mobileNumber}
+              onChange={(e) => setMobileNumber(e.target.value)}
+              className="field tabular-nums"
+            />
+          </div>
 
-          {paymentMethod === 'jazzcash' && (
-            <div>
-              <label className="label" htmlFor="jazzcash-number">
-                JazzCash mobile number
-              </label>
-              <input
-                id="jazzcash-number"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel"
-                placeholder="03001234567"
-                value={mobileNumber}
-                onChange={(e) => setMobileNumber(e.target.value)}
-                className="field tabular-nums"
-              />
-            </div>
-          )}
-
-          {paymentMethod !== 'test' && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-line bg-obsidian px-3.5 py-3 text-[11px] leading-relaxed text-mute">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
-              <span>
-                Gateway credentials aren’t configured yet, so this falls back to the sandbox
-                fulfilment path.
-              </span>
-            </div>
-          )}
+          <div className="flex items-start gap-2.5 rounded-xl border border-line bg-obsidian px-3.5 py-3 text-[11px] leading-relaxed text-mute">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
+            <span>
+              You&rsquo;ll complete payment on JazzCash&rsquo;s secure checkout page — your card
+              details never touch Zephra.
+            </span>
+          </div>
 
           {error && <ErrorBanner message={error} />}
 
           <p className="text-center text-[10px] leading-relaxed text-dim">
-            Pricing, availability and fulfilment are all verified server-side. Your card details
-            are never sent to this app.
+            Pricing and availability are verified before your payment is captured.
           </p>
         </form>
       )}

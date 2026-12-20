@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
+  CheckCircle2,
+  Clock,
   CreditCard,
   Download,
   ExternalLink,
@@ -55,6 +58,10 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [leadsLoading, setLeadsLoading] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState<{
+    kind: 'ok' | 'warn' | 'bad';
+    text: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,6 +87,46 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
   useEffect(() => {
     void load();
   }, [load, refreshToken]);
+
+  /**
+   * Returning from JazzCash lands here as /vault?payment=…&order=…&code=….
+   * Show the outcome once, then clean the query so a refresh doesn't repeat it.
+   */
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('payment');
+    if (!result) return;
+
+    const order = params.get('order');
+    const code = params.get('code');
+    const where = order ? ` for order #${order}` : '';
+
+    const notice =
+      result === 'success'
+        ? {
+            kind: 'ok' as const,
+            text: `Payment received${where}. Your leads are ready to download below.`,
+          }
+        : result === 'pending'
+          ? {
+              kind: 'warn' as const,
+              text: `Your payment${where} is still being confirmed by JazzCash. It will appear here as soon as it clears.`,
+            }
+          : result === 'failed'
+            ? {
+                kind: 'bad' as const,
+                text: `The payment${where} did not go through${
+                  code ? ` (JazzCash code ${code})` : ''
+                }. No money was taken — you can start again from the explorer.`,
+              }
+            : {
+                kind: 'bad' as const,
+                text: `We could not confirm the payment result${where}. Check the order status below — if it shows as fulfilled, everything is fine.`,
+              };
+
+    setPaymentNotice(notice);
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
 
   // Load leads for the selected order
   useEffect(() => {
@@ -197,6 +244,34 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
       {error && (
         <div className="mt-5">
           <ErrorBanner message={error} onRetry={() => void load()} />
+        </div>
+      )}
+
+      {paymentNotice && (
+        <div
+          role="status"
+          className={cn(
+            'mt-5 flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs',
+            paymentNotice.kind === 'ok' && 'border-ok/30 bg-ok/10 text-ok',
+            paymentNotice.kind === 'warn' && 'border-warn/30 bg-warn/10 text-warn',
+            paymentNotice.kind === 'bad' && 'border-bad/30 bg-bad/10 text-bad',
+          )}
+        >
+          {paymentNotice.kind === 'ok' ? (
+            <CheckCircle2 className="mt-px h-4 w-4 shrink-0" />
+          ) : paymentNotice.kind === 'warn' ? (
+            <Clock className="mt-px h-4 w-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="mt-px h-4 w-4 shrink-0" />
+          )}
+          <span className="flex-1 leading-relaxed">{paymentNotice.text}</span>
+          <button
+            onClick={() => setPaymentNotice(null)}
+            className="btn btn-xs btn-ghost shrink-0"
+            aria-label="Dismiss payment notice"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

@@ -132,7 +132,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'Which payment methods are supported?',
-    a: 'JazzCash mobile wallets for customers in Pakistan, and global credit/debit cards for everyone else. Payments are confirmed server-side by an Edge Function — the browser never marks an order as paid.',
+    a: 'JazzCash. Enter your JazzCash mobile number at checkout, then complete the payment on JazzCash’s own secure page — your payment details never touch Zephra. The order unlocks as soon as the payment is confirmed.',
   },
   {
     q: 'How is my data protected?',

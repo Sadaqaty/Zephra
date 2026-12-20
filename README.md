@@ -74,9 +74,15 @@ supabase secrets set APP_URL="https://zephra.fixarestudio.com"
 
 supabase functions deploy create-order
 supabase functions deploy confirm-payment
+supabase functions deploy jazzcash-initiate
+supabase functions deploy jazzcash-return --no-verify-jwt   # gateway posts here unauthenticated
 supabase functions deploy ingest-leads
 supabase functions deploy send-territory-alerts
 ```
+
+`jazzcash-return` is the public payment webhook — it authenticates payloads with
+an HMAC signature instead of a JWT. Going live with real payments is covered in
+[`DEPLOYMENT.md` §8](DEPLOYMENT.md).
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected
 automatically — you never set them yourself.
@@ -154,6 +160,15 @@ npm run lint     # typecheck only
 ## Payment modes
 
 `PAYMENT_MODE=test` (default) lets `confirm-payment` verify an order for its owner —
-useful for development. Set `PAYMENT_MODE=live` and the endpoint refuses; a real
-JazzCash/Stripe webhook must then call `fulfill_order` with the service-role key, which is
-the same code path with a trusted caller.
+useful for development, no gateway involved. Set `PAYMENT_MODE=live` and that
+endpoint refuses; payments then run through the real gateway:
+
+- **`jazzcash-initiate`** (authenticated) signs a hosted-checkout form server-side;
+  the browser POSTs it to JazzCash and the page leaves the SPA.
+- **`jazzcash-return`** (public, deployed `--no-verify-jwt`) is the webhook: it
+  verifies the `pp_SecureHash` HMAC, re-checks amount and currency, records the
+  payment, and calls `fulfill_order` with the service-role key — the trusted-caller
+  code path described above.
+
+Full setup — merchant credentials, secrets, sandbox test, go-live checklist — is in
+[`DEPLOYMENT.md` §8](DEPLOYMENT.md).

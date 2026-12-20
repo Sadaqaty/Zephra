@@ -203,7 +203,170 @@ Tools, which also feeds DuckDuckGo.)
 
 ---
 
-## 8. Shipping updates
+## 8. Going live with JazzCash payments
+
+Zephra already contains a complete JazzCash integration — two Edge Functions plus
+the checkout hand-off. Nothing here touches card data: the buyer pays on JazzCash's
+own hosted page and only a **signed** result comes back to us.
+
+### How a live payment flows
+
+1. The buyer picks **JazzCash** at checkout → `create-order` stores a
+   `pending_payment` order. The amount is computed server-side from `pricing_tiers`
+   (a DB trigger recomputes it on every write — the client can never set a price).
+2. The browser calls **`jazzcash-initiate`** (authenticated). The server re-reads
+   the order, converts `total_price_pkr` to paisa, builds the `pp_*` fields, signs
+   them with HMAC-SHA256 (`pp_SecureHash`), stores the transaction reference, and
+   returns the form.
+3. The browser POSTs that form to JazzCash's hosted checkout — a real page
+   navigation, so the SPA unloads here on purpose.
+4. The buyer pays on JazzCash's domain (wallet, card, or OTC).
+5. JazzCash POSTs the signed result to **`jazzcash-return`** — deployed with
+   `--no-verify-jwt` because the gateway sends no auth header. Authenticity comes
+   from the HMAC instead: a forged POST cannot produce a valid hash without the
+   Integrity Salt.
+6. The function verifies the signature (constant-time), matches the order,
+   re-checks amount + currency, writes the payment fields, calls `fulfill_order`,
+   and bounces the browser to `/vault?payment=…` where the vault shows the outcome.
+
+`jazzcash-return` is the **only** code path that may mark an order paid in live
+mode — exactly what README → *Payment modes* says a real webhook must do.
+
+### Step 1 — Get merchant credentials
+
+**Sandbox first.** Register at the Sandbox Developer Portal (`sandbox.jazzcash.com.pk`).
+You get three separate values — they are *not* interchangeable:
+
+| Secret | What it is |
+|---|---|
+| `JAZZCASH_MERCHANT_ID` | e.g. `MC12345` |
+| `JAZZCASH_PASSWORD` | the integration password, **not** your portal login |
+| `JAZZCASH_INTEGRITY_SALT` | the HMAC key that signs and verifies every message |
+
+**Production** requires a merchant contract with JazzCash; the production portal
+issues a *separate* set of the same three values. Sandbox credentials never work
+against `payments.jazzcash.com.pk` and vice versa.
+
+### Step 2 — Register the Return URL
+
+In the merchant portal, add exactly:
+
+```
+https://dgaceqexrazvnmcmazio.supabase.co/functions/v1/jazzcash-return
+```
+
+Every request also carries `pp_ReturnURL` pointing there. If your merchant settings
+whitelist return URLs, the two must match **exactly** — same scheme, no trailing
+slash. (If the portal exposes a separate IPN/notify URL field, point it at the same
+endpoint — the function verifies any signed post identically.)
+
+### Step 3 — Set the secrets
+
+```bash
+npx supabase secrets set \
+  JAZZCASH_MERCHANT_ID="MC......" \
+  JAZZCASH_PASSWORD="......" \
+  JAZZCASH_INTEGRITY_SALT="......" \
+  JAZZCASH_ENV="sandbox" \
+  PAYMENT_MODE="test" \
+  --yes
+```
+
+- `JAZZCASH_ENV` picks the endpoint: `sandbox` (default) or `live`.
+  `JAZZCASH_ENDPOINT` overrides it outright if your integration PDF disagrees with
+  the built-in URLs.
+- Keep `PAYMENT_MODE=test` for now — step 5 flips it.
+- Mirror the values in `.env.secrets` (gitignored) so you know what is set where.
+  Never commit real credentials.
+- Agent/CI mode requires `--yes`.
+
+### Step 4 — Deploy the two functions
+
+```bash
+npx supabase functions deploy jazzcash-initiate --yes
+npx supabase functions deploy jazzcash-return --no-verify-jwt --yes
+```
+
+`--no-verify-jwt` on the return leg is deliberate: Supabase's API gateway would
+otherwise reject the browser post before our code ever runs. The HMAC check
+replaces it, and is stronger (it authenticates the *payload*, not the transport).
+
+### Step 5 — Test against the sandbox gateway
+
+The gateway path only activates when `PAYMENT_MODE=live`, so sandbox testing means
+**live mode + sandbox endpoint** — the combination below never touches real money:
+
+```bash
+npx supabase secrets set PAYMENT_MODE="live" JAZZCASH_ENV="sandbox" --yes
+```
+
+Then run a real checkout with JazzCash selected:
+
+- [ ] The browser lands on `sandbox.jazzcash.com.pk` (if you see
+      `payments.jazzcash.com.pk`, `JAZZCASH_ENV` is wrong — flip back immediately)
+- [ ] Pay with the test wallet/card numbers listed in your Sandbox Developer Portal
+- [ ] Return lands on `/vault` with the **green** "Payment received" banner, the
+      order shows fulfilled, and a CSV downloads
+- [ ] A declined payment → **red** banner with the JazzCash code, order
+      `payment_failed`, no leads unlocked
+- [ ] Re-opening the return URL (or pressing Back) does **not** double-fulfil —
+      the update is guarded by status, so it is idempotent
+- [ ] No errors in the function logs (Supabase dashboard → Edge Functions →
+      `jazzcash-return`)
+
+> **The checkout offers JazzCash only** — the Test and Card buttons were removed
+> before launch, so a buyer can never select an unimplemented method. The same
+> JazzCash button drives both modes: `PAYMENT_MODE=test` fulfils the order locally
+> without a charge (the dev flow), `PAYMENT_MODE=live` redirects to the gateway.
+>
+> ⚠️ **Don't point real traffic at the site while `PAYMENT_MODE=test`** — every
+> order would be fulfilled for free. Wait for live credentials (step 6), or use
+> `PAYMENT_MODE=live` + `JAZZCASH_ENV=sandbox` in the meantime: buyers are sent to
+> the sandbox page and simply cannot complete payment — no free orders, but no
+> sales either.
+
+If the sandbox passes, you can leave `PAYMENT_MODE=live` + `JAZZCASH_ENV=sandbox`
+in place until your live credentials arrive — real buyers would be sent to the
+sandbox page, so **flip `JAZZCASH_ENV=live` the moment you take a real payment.**
+
+### Step 6 — Flip to production
+
+```bash
+npx supabase secrets set \
+  JAZZCASH_MERCHANT_ID="<live merchant id>" \
+  JAZZCASH_PASSWORD="<live password>" \
+  JAZZCASH_INTEGRITY_SALT="<live integrity salt>" \
+  JAZZCASH_ENV="live" \
+  PAYMENT_MODE="live" \
+  --yes
+```
+
+Final checks:
+
+- [ ] `curl -sI https://zephra.fixarestudio.com/ | head -1` → `200`
+- [ ] One real end-to-end payment with your own JazzCash wallet (small order)
+- [ ] Order fulfilled; `payment_transaction_id` holds the gateway's RRN
+- [ ] `.env.secrets` updated to match what is deployed
+- [ ] Secrets rotated if they were ever pasted somewhere public
+
+### Response codes
+
+| `pp_ResponseCode` | Meaning | What Zephra does |
+|---|---|---|
+| `000` | Success | records the payment, calls `fulfill_order`, green banner |
+| `124`, `157`, `210`, `156` | Not final yet (voucher / awaiting confirmation) | order stays `payment_processing`, amber banner — never treated as failure |
+| anything else | Declined / cancelled / expired (e.g. `116`) | order `payment_failed`, red banner with the code, no leads unlocked |
+
+The authoritative list ships in your merchant integration PDF.
+
+**If money was taken but the order isn't fulfilled** (crash between the payment
+write and `fulfill_order`): the payment fields are already recorded, so run in the
+SQL editor — `select public.fulfill_order(<order_id>);` — and the leads unlock.
+The function logs will show the `fulfillment failed after payment` entry.
+
+---
+
+## 9. Shipping updates
 
 | Change | What you run |
 |---|---|
@@ -217,7 +380,7 @@ does nothing. Never rewrite migration history.
 
 ---
 
-## 9. Free-tier limits — when you'll outgrow them
+## 10. Free-tier limits — when you'll outgrow them
 
 **Cloudflare Pages (free):** 500 builds/month, 1 concurrent build, 20-min build
 timeout, 20,000 files per site, 25 MiB max file. This app ships **19 files /
@@ -240,7 +403,7 @@ Pro ($20/mo).
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -251,3 +414,7 @@ Pro ($20/mo).
 | Alert email links to `localhost` | `APP_URL` secret not updated | `npx supabase secrets set APP_URL=https://zephra.fixarestudio.com --yes`, then redeploy `send-territory-alerts` |
 | Build fails at `tsc` | Type error — build runs `tsc && vite build` | Fix locally: `npm run lint` |
 | Deploy rejected / paused | Host terms (commercial use) | See §1 — use Cloudflare Pages or Netlify |
+| Buyer bounces to `/vault?payment=error` instantly | `JAZZCASH_*` secret missing, or hash mismatch | `npx supabase secrets list`; a mismatch usually means a wrong Integrity Salt or a stray `pp_` field — see §8 |
+| Gateway says "Invalid transaction" / hash error on submit | Signed with sandbox salt against live endpoint (or vice versa) | `JAZZCASH_ENV` must match the credential set — see §8 step 6 |
+| Order stuck in `payment_processing` | Pending response code, or a crash after payment | Check `jazzcash-return` logs; if money was taken, `select public.fulfill_order(<id>);` in the SQL editor |
+| Buyers receive leads without paying | Site published while `PAYMENT_MODE=test` | Set `PAYMENT_MODE=live` (§8 step 6) — test mode fulfils every order locally |
