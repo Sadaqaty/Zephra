@@ -118,7 +118,9 @@ Deno.serve(async (req) => {
       tracker: session.tracker,
       tbt,
       redirectUrl: `${appUrl}/vault`,
-      cancelUrl: `${appUrl}/vault`,
+      // A cancelled checkout must report itself, otherwise /vault waits on a
+      // fulfilment webhook that will never arrive for an abandoned payment.
+      cancelUrl: `${appUrl}/vault?payment=failed`,
     });
 
     // Persist the tracker so the return leg can match this exact attempt.

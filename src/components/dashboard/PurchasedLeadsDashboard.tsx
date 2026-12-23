@@ -15,7 +15,7 @@ import {
   ShoppingBag,
   Users,
 } from 'lucide-react';
-import { fetchOrderLeads, fetchOrders, recordDownload } from '@/lib/api';
+import { fetchOrderByTracker, fetchOrderLeads, fetchOrders, recordDownload } from '@/lib/api';
 import type { Order, OrderLead } from '@/lib/database';
 import { EmptyState, ErrorBanner, LeadCardSkeleton, Spinner } from '@/components/ui/primitives';
 import { cn } from '@/lib/cn';
@@ -127,6 +127,70 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
 
     setPaymentNotice(notice);
     window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+
+  /**
+   * The card checkout returns as /vault?tracker=… with no order id and no
+   * result flag — Safepay only appends the tracker — so we resolve the order
+   * ourselves. The webhook that fulfils the order usually lands a beat after
+   * the browser does, so poll briefly before settling on "still confirming".
+   */
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tracker = params.get('tracker');
+    // A gateway that reports an explicit result wins; don't double-report.
+    if (!tracker || params.get('payment')) return;
+
+    // Clean the query up-front so a refresh doesn't repeat the notice.
+    window.history.replaceState({}, '', window.location.pathname);
+
+    let alive = true;
+    let attempt = 0;
+
+    const settle = async () => {
+      const res = await fetchOrderByTracker(tracker);
+      if (!alive) return;
+
+      const status = res.data?.status;
+      const where = res.data ? ` for order #${res.data.id}` : '';
+
+      if (status === 'fulfilled' || status === 'delivered') {
+        setPaymentNotice({
+          kind: 'ok',
+          text: `Payment received${where}. Your leads are ready to download below.`,
+        });
+        return;
+      }
+      if (status === 'fulfillment_pending') {
+        setPaymentNotice({
+          kind: 'ok',
+          text: `Payment received${where}. Your leads are being prepared and will appear below shortly.`,
+        });
+        return;
+      }
+      if (status === 'payment_failed' || status === 'cancelled') {
+        setPaymentNotice({
+          kind: 'bad',
+          text: `The payment${where} did not go through. No money was taken — you can start again from the explorer.`,
+        });
+        return;
+      }
+
+      attempt += 1;
+      if (attempt < 6) {
+        window.setTimeout(() => void settle(), 2000);
+        return;
+      }
+      setPaymentNotice({
+        kind: 'warn',
+        text: `Your payment${where} is still being confirmed. It will appear here as soon as it clears.`,
+      });
+    };
+
+    void settle();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Load leads for the selected order

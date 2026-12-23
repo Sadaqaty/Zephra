@@ -226,6 +226,28 @@ export async function fetchOrders(): Promise<ApiResult<Order[]>> {
   }
 }
 
+/**
+ * Resolves an order from the payment tracker Safepay appends to the return URL
+ * (/vault?tracker=…). The return leg carries no order id, so the tracker is the
+ * only handle we have; RLS keeps the lookup scoped to the signed-in buyer, so
+ * someone else's tracker simply resolves to nothing.
+ */
+export async function fetchOrderByTracker(
+  tracker: string,
+): Promise<ApiResult<Pick<Order, 'id' | 'status'> | null>> {
+  try {
+    const { data, error } = await supabase
+      .from('orders')
+      .select('id, status')
+      .eq('payment_transaction_id', tracker)
+      .maybeSingle();
+    if (error) return fail(message(error, 'Could not confirm the payment'));
+    return { data: (data as Pick<Order, 'id' | 'status'> | null) ?? null, error: null };
+  } catch (err) {
+    return fail(message(err, 'Could not confirm the payment'));
+  }
+}
+
 export async function fetchOrderLeads(orderId: number): Promise<ApiResult<OrderLead[]>> {
   try {
     const { data, error } = await supabase
