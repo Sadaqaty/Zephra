@@ -15,7 +15,7 @@ export type OrderStatus =
   | 'delivered'
   | 'cancelled';
 
-export type PaymentMethod = 'jazzcash' | 'easypaisa' | 'stripe' | 'test';
+export type PaymentMethod = 'jazzcash' | 'easypaisa' | 'stripe' | 'test' | 'safepay';
 
 export interface Profile {
   id: string;

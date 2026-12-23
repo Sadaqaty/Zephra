@@ -132,7 +132,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'Which payment methods are supported?',
-    a: 'JazzCash. Enter your JazzCash mobile number at checkout, then complete the payment on JazzCash’s own secure page — your payment details never touch Zephra. The order unlocks as soon as the payment is confirmed.',
+    a: 'Cards and bank transfer. Pay with any Visa or Mastercard, or send an instant Raast payment from any Pakistani bank, on our secure payment page — your payment details never touch Zephra. The order unlocks as soon as the payment is confirmed.',
   },
   {
     q: 'How is my data protected?',

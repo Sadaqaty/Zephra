@@ -118,7 +118,7 @@ export interface CreateOrderInput {
   lead_count: number;
   category: string | null;
   polygon_geojson?: any;
-  payment_method: 'jazzcash' | 'easypaisa' | 'stripe' | 'test';
+  payment_method: 'jazzcash' | 'easypaisa' | 'stripe' | 'test' | 'safepay';
 }
 
 export async function createOrder(
@@ -165,31 +165,27 @@ export async function confirmPayment(
 /**
  * Result of preparing an order for payment.
  *
- * - `test`      → PAYMENT_MODE is not live; call confirmPayment as before.
- * - `jazzcash`  → signed hosted-checkout form; POST it to `form_action` as a
- *                 real navigation. The page leaves the SPA and never comes
- *                 back through React — JazzCash returns the buyer to the
- *                 return URL, which bounces them into /vault.
+ * - `test`    → PAYMENT_MODE is not live; call confirmPayment as before.
+ * - `safepay` → hosted-checkout URL; navigate the browser there as a real
+ *               navigation. The page leaves the SPA and never comes back
+ *               through React — Safepay returns the buyer to the return
+ *               URL, which bounces them into /vault.
  */
 export interface PaymentInitiation {
-  mode: 'test' | 'jazzcash';
-  form_action?: string;
-  fields?: Record<string, string>;
+  mode: 'test' | 'safepay';
+  checkout_url?: string;
   already_fulfilled?: boolean;
 }
 
 /**
  * Asks the server to prepare payment for an order. In live mode this is the
- * ONLY way to get gateway form fields — the amount and signature are built
+ * ONLY way to get a checkout URL — the amount and session are built
  * server-side and never exposed to the browser.
  */
-export async function initiatePayment(
-  orderId: number,
-  mobileNumber?: string,
-): Promise<ApiResult<PaymentInitiation>> {
+export async function initiatePayment(orderId: number): Promise<ApiResult<PaymentInitiation>> {
   try {
-    const { data, error } = await supabase.functions.invoke('jazzcash-initiate', {
-      body: { order_id: orderId, mobile_number: mobileNumber ?? '' },
+    const { data, error } = await supabase.functions.invoke('safepay-initiate', {
+      body: { order_id: orderId },
     });
     if (error) return fail(parseFunctionError(error));
     if (!data?.mode) return fail('Could not prepare the payment');
@@ -197,30 +193,6 @@ export async function initiatePayment(
   } catch (err) {
     return fail(message(err, 'Could not prepare the payment'));
   }
-}
-
-/**
- * Auto-submits a hidden form to the payment gateway. This is a full page
- * navigation on purpose: the buyer must land on JazzCash's own domain to pay,
- * so the SPA unloads here and the return leg re-enters at /vault.
- */
-export function submitGatewayForm(action: string, fields: Record<string, string>): void {
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = action;
-  form.setAttribute('aria-hidden', 'true');
-  form.style.display = 'none';
-
-  for (const [name, value] of Object.entries(fields)) {
-    const input = document.createElement('input');
-    input.type = 'hidden';
-    input.name = name;
-    input.value = value;
-    form.appendChild(input);
-  }
-
-  document.body.appendChild(form);
-  form.submit();
 }
 
 /** Edge Function errors arrive as a stringified body — extract the message. */

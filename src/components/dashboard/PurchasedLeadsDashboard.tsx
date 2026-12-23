@@ -89,7 +89,8 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
   }, [load, refreshToken]);
 
   /**
-   * Returning from JazzCash lands here as /vault?payment=…&order=…&code=….
+   * Returning from the payment gateway lands here as
+   * /vault?payment=…&order=…&code=….
    * Show the outcome once, then clean the query so a refresh doesn't repeat it.
    */
   useEffect(() => {
@@ -110,13 +111,13 @@ export const PurchasedLeadsDashboard: React.FC<DashboardProps> = ({
         : result === 'pending'
           ? {
               kind: 'warn' as const,
-              text: `Your payment${where} is still being confirmed by JazzCash. It will appear here as soon as it clears.`,
+              text: `Your payment${where} is still being confirmed. It will appear here as soon as it clears.`,
             }
           : result === 'failed'
             ? {
                 kind: 'bad' as const,
                 text: `The payment${where} did not go through${
-                  code ? ` (JazzCash code ${code})` : ''
+                  code ? ` (code ${code})` : ''
                 }. No money was taken — you can start again from the explorer.`,
               }
             : {

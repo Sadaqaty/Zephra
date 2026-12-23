@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
         ? body.category.trim()
         : null;
     const polygon = body?.polygon_geojson ?? null;
-    const paymentMethod = ['jazzcash', 'easypaisa', 'stripe', 'test'].includes(
+    const paymentMethod = ['jazzcash', 'easypaisa', 'stripe', 'safepay', 'test'].includes(
       body?.payment_method,
     )
       ? body.payment_method

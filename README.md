@@ -74,15 +74,18 @@ supabase secrets set APP_URL="https://zephra.fixarestudio.com"
 
 supabase functions deploy create-order
 supabase functions deploy confirm-payment
+supabase functions deploy safepay-initiate
+supabase functions deploy safepay-return --no-verify-jwt   # gateway posts here unauthenticated
 supabase functions deploy jazzcash-initiate
 supabase functions deploy jazzcash-return --no-verify-jwt   # gateway posts here unauthenticated
 supabase functions deploy ingest-leads
 supabase functions deploy send-territory-alerts
 ```
 
-`jazzcash-return` is the public payment webhook — it authenticates payloads with
-an HMAC signature instead of a JWT. Going live with real payments is covered in
-[`DEPLOYMENT.md` §8](DEPLOYMENT.md).
+`safepay-return` is the public payment webhook — it authenticates payloads with
+an HMAC signature (and a live tracker re-fetch) instead of a JWT. Going live with
+real payments is covered in
+[`DEPLOYMENT.md` §8.5](DEPLOYMENT.md).
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected
 automatically — you never set them yourself.
@@ -163,12 +166,18 @@ npm run lint     # typecheck only
 useful for development, no gateway involved. Set `PAYMENT_MODE=live` and that
 endpoint refuses; payments then run through the real gateway:
 
-- **`jazzcash-initiate`** (authenticated) signs a hosted-checkout form server-side;
-  the browser POSTs it to JazzCash and the page leaves the SPA.
-- **`jazzcash-return`** (public, deployed `--no-verify-jwt`) is the webhook: it
-  verifies the `pp_SecureHash` HMAC, re-checks amount and currency, records the
-  payment, and calls `fulfill_order` with the service-role key — the trusted-caller
-  code path described above.
+- **`safepay-initiate`** (authenticated) creates a payment session server-side and
+  returns a hosted-checkout URL; the browser navigates there and the page leaves
+  the SPA.
+- **`safepay-return`** (public, deployed `--no-verify-jwt`) is the return leg: it
+  handles both the browser redirect (re-fetching the tracker from Safepay's API)
+  and the signed webhook (HMAC-SHA512 over the raw body), re-checks amount and
+  currency, records the payment, and calls `fulfill_order` with the service-role
+  key — the trusted-caller code path described above.
+- **`jazzcash-initiate` / `jazzcash-return`** remain deployed as the alternative
+  wallet integration (same pattern: signed form out, `pp_SecureHash`-verified
+  result back).
 
-Full setup — merchant credentials, secrets, sandbox test, go-live checklist — is in
-[`DEPLOYMENT.md` §8](DEPLOYMENT.md).
+Full setup — credentials, secrets, sandbox test, go-live checklist — is in
+[`DEPLOYMENT.md` §8.5](DEPLOYMENT.md) (Safepay, the checkout's live path) and
+[`DEPLOYMENT.md` §8](DEPLOYMENT.md) (JazzCash, the alternative).

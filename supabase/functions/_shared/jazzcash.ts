@@ -2,7 +2,8 @@
  * JAZZCASH PAYMENT GATEWAY — configuration, request signing, response checks.
  *
  * The signing scheme below is verified byte-for-byte against the worked example
- * in JazzCash's own Hashing Scheme doc (sandbox.jazzcash.com.pk):
+ * in JazzCash's own Hashing Scheme doc (formerly sandbox.jazzcash.com.pk;
+ * archived at web.archive.org, snapshot 2025-07-25):
  *
  *   secret "0F5DD14AE2", pp_MerchantID=MER123, pp_OrderInfo=A48cvE28,
  *   pp_Amount=2995  ->  message "0F5DD14AE2&2995&MER123&A48cvE28"
@@ -26,11 +27,30 @@ export interface JazzCashCredentials {
   endpoint: string;
 }
 
-/** Hosted checkout (HTTP POST / page redirection) endpoints. */
+/**
+ * Hosted checkout (HTTP POST / page redirection) endpoints.
+ *
+ * JazzCash consolidated its portals onto onlinepayments.jazzcash.com.pk in
+ * 2026; the old hosts (sandbox.jazzcash.com.pk, payments.jazzcash.com.pk)
+ * no longer resolve to a working service. The URL below is verified against
+ * the live platform itself:
+ *
+ *   - it appears in the official portal bundle AND the official OpenAPI spec
+ *     (…/payment-orchestrator/swagger/v1/swagger.json)
+ *   - GET  -> 405 (POST-only, as a form target should be)
+ *   - POST -> 302 (gateway processes and redirects)
+ *   - a wrong path on the same host -> 404 (control test)
+ *
+ * LIVE uses the same platform host: the production merchant portal
+ * (merchant-frontend) drives the very same payment-orchestrator service.
+ * Confirm against the integration PDF Jazz issues with live credentials —
+ * if it names a different host, set JAZZCASH_ENDPOINT to override.
+ */
+const ORCHESTRATOR = 'https://onlinepayments.jazzcash.com.pk/payment-orchestrator';
 export const SANDBOX_ENDPOINT =
-  'https://sandbox.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform/';
+  `${ORCHESTRATOR}/CustomerPortal/transactionmanagement/merchantform`;
 export const LIVE_ENDPOINT =
-  'https://payments.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform/';
+  `${ORCHESTRATOR}/CustomerPortal/transactionmanagement/merchantform`;
 
 /**
  * Reads the three merchant credentials. Returns null when they are missing so

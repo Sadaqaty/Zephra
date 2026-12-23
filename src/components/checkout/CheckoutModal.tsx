@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  CreditCard,
   Lock,
   ShieldCheck,
-  Smartphone,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { confirmPayment, createOrder, fetchPricingTiers, initiatePayment, submitGatewayForm } from '@/lib/api';
+import { confirmPayment, createOrder, fetchPricingTiers, initiatePayment } from '@/lib/api';
 import type { Order, PricingTier } from '@/lib/database';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner, ErrorBanner, Stat } from '@/components/ui/primitives';
@@ -46,7 +46,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onOrderComplete,
 }) => {
   const [step, setStep] = useState<Step>('review');
-  const [mobileNumber, setMobileNumber] = useState('');
   const [tiers, setTiers] = useState<PricingTier[]>([]);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -58,7 +57,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setError('');
     setStatus('');
     setResult(null);
-    setMobileNumber('');
     void (async () => {
       const res = await fetchPricingTiers();
       if (res.data) setTiers(res.data);
@@ -79,11 +77,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     e.preventDefault();
     setError('');
 
-    if (!/^\d{10,12}$/.test(mobileNumber.replace(/\s/g, ''))) {
-      setError('Enter a valid JazzCash mobile number, e.g. 03001234567.');
-      return;
-    }
-
     setStep('processing');
     try {
       setStatus('Creating your order…');
@@ -91,7 +84,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         lead_count: input.leadCount,
         category: input.category,
         polygon_geojson: input.polygon,
-        payment_method: 'jazzcash',
+        payment_method: 'safepay',
       });
 
       if (created.error || !created.data) {
@@ -101,11 +94,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return;
       }
 
-      // Live mode routes through the gateway: the server signs a hosted-checkout
-      // form and we POST it as a real navigation. Test mode keeps the old path,
-      // where confirm-payment fakes the payment locally.
+      // Live mode routes through the gateway: the server creates a payment
+      // session and hands back a hosted-checkout URL we navigate to as a
+      // real page load. Test mode keeps the old path, where confirm-payment
+      // fakes the payment locally.
       setStatus('Preparing payment…');
-      const prepared = await initiatePayment(created.data.order.id, mobileNumber);
+      const prepared = await initiatePayment(created.data.order.id);
 
       if (prepared.error || !prepared.data) {
         setError(
@@ -117,11 +111,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return;
       }
 
-      if (prepared.data.mode === 'jazzcash' && prepared.data.form_action && prepared.data.fields) {
-        // Full page navigation away from the SPA — the return leg re-enters at
-        // /vault, so nothing after this line runs for a JazzCash payment.
-        setStatus('Opening JazzCash…');
-        submitGatewayForm(prepared.data.form_action, prepared.data.fields);
+      if (prepared.data.mode === 'safepay' && prepared.data.checkout_url) {
+        // Full page navigation away from the SPA — the return leg re-enters
+        // at /vault, so nothing after this line runs for a gateway payment.
+        setStatus('Opening secure payment…');
+        window.location.assign(prepared.data.checkout_url);
         return;
       }
 
@@ -245,44 +239,30 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
           </div>
 
-          {/* Payment method — JazzCash is the only method offered */}
+          {/* Payment method — one secure gateway is offered */}
           <div>
             <span className="label">Payment method</span>
             <div className="flex items-center gap-3 rounded-xl border border-gold bg-gold/10 px-3.5 py-3 shadow-glow">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-obsidian text-gold">
-                <Smartphone className="h-4 w-4" />
+                <CreditCard className="h-4 w-4" />
               </span>
               <span className="flex-1">
-                <span className="block text-[12px] font-bold leading-tight text-ink">JazzCash</span>
+                <span className="block text-[12px] font-bold leading-tight text-ink">
+                  Card &amp; bank payment
+                </span>
                 <span className="block text-[10px] leading-tight text-dim">
-                  Mobile wallet · Pakistan
+                  Visa · Mastercard · Raast
                 </span>
               </span>
               <CheckCircle2 className="h-4 w-4 shrink-0 text-ok" aria-label="Selected" />
             </div>
           </div>
 
-          <div>
-            <label className="label" htmlFor="jazzcash-number">
-              JazzCash mobile number
-            </label>
-            <input
-              id="jazzcash-number"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel"
-              placeholder="03001234567"
-              value={mobileNumber}
-              onChange={(e) => setMobileNumber(e.target.value)}
-              className="field tabular-nums"
-            />
-          </div>
-
           <div className="flex items-start gap-2.5 rounded-xl border border-line bg-obsidian px-3.5 py-3 text-[11px] leading-relaxed text-mute">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
             <span>
-              You&rsquo;ll complete payment on JazzCash&rsquo;s secure checkout page — your card
-              details never touch Zephra.
+              You&rsquo;ll complete payment on a secure payment page — your card details never
+              touch Zephra.
             </span>
           </div>
 
