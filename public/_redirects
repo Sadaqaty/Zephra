@@ -1,13 +1,25 @@
-# Client-side routes only. The app is a single-page shell with three views —
-# see PATHS in src/App.tsx — and only these two are deep-linkable.
+# No redirect rules here, on purpose.
 #
-# Everything else (assets/, robots.txt, sitemap.xml, icons, manifest) is a real
-# file and is served directly, so unknown paths now return a genuine 404 instead
-# of silently serving index.html. When you add a route to PATHS, add it here too.
+# The SPA fallback lives in wrangler.toml instead:
 #
-# /vault matters most: it is Safepay's post-payment return URL, so a buyer coming
-# back from the hosted checkout must never hit a 404.
-/vault     /index.html   200
-/vault/    /index.html   200
-/explorer  /index.html   200
-/explorer/ /index.html   200
+#   [assets]
+#   not_found_handling = "single-page-application"
+#
+# That serves index.html for any path with no matching file, which is what keeps
+# deep links working — including /explorer and, critically, /vault, which is
+# Safepay's post-payment return URL. Verified live: an unmatched path returns
+# 200 with index.html.
+#
+# Do NOT add `/<path>  /index.html  200` rules here. This site is served by
+# Cloudflare Workers static assets, which does not honour a 200 status as an
+# internal rewrite: the rule instead fires as a 307 redirect to /, silently
+# dumping the buyer on the landing page. That regression shipped once already —
+# /vault, /vault/, /explorer and /explorer/ all 307'd to /.
+#
+# (Cloudflare *Pages* does support 200 rewrites, so if you ever move this project
+# to Pages, scoped rules here become valid again.)
+#
+# Also note: single-page-application mode means unknown paths return 200 with
+# index.html rather than a genuine 404. You can have real 404s or this blanket
+# fallback, not both — turning the fallback off requires explicit rewrite rules,
+# which this host does not support.
