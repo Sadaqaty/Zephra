@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, supabaseAnonKey, supabaseUrl } from './supabase';
 import type { Profile } from './database';
 
 export type AuthErrorCode =
@@ -104,6 +104,13 @@ interface AuthContextValue {
   sendPasswordReset: (email: string) => Promise<AuthResult>;
   updatePassword: (newPassword: string) => Promise<AuthResult>;
   resendConfirmation: (email: string) => Promise<AuthResult>;
+  /**
+   * Third-party providers this project has actually enabled, as reported by
+   * GoTrue's public /auth/v1/settings. Empty until that responds.
+   */
+  externalProviders: Record<string, boolean>;
+  /** Full-page redirect to Google's consent screen. */
+  signInWithGoogle: () => Promise<AuthResult>;
   refreshProfile: () => Promise<void>;
 }
 
@@ -114,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [externalProviders, setExternalProviders] = useState<Record<string, boolean>>({});
 
   const loadProfile = useCallback(async (userId: string | undefined) => {
     if (!userId) {
@@ -164,6 +172,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadProfile]);
 
+  /**
+   * Ask GoTrue which OAuth providers are configured, so we only ever render a
+   * button for one that is live. A provider that is enabled in code but not yet
+   * given credentials would otherwise appear and fail on click.
+   */
+  useEffect(() => {
+    let mounted = true;
+    fetch(`${supabaseUrl}/auth/v1/settings`, { headers: { apikey: supabaseAnonKey } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: any) => {
+        const ext = json?.external;
+        if (mounted && ext && typeof ext === 'object') {
+          setExternalProviders(ext as Record<string, boolean>);
+        }
+      })
+      .catch(() => {
+        // Leave the map empty: the buttons stay hidden rather than broken.
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -180,6 +211,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           error: 'Could not start a session. Please try again.',
           code: 'unknown',
         };
+      }
+      return { ok: true };
+    } catch (err) {
+      const mapped = mapAuthError(err);
+      return { ok: false, error: mapped.message, code: mapped.code };
+    }
+  }, []);
+
+  /**
+   * Hands the browser to Google. On the way back Supabase lands on our
+   * redirect URL with the tokens in the fragment, which supabase-js reads
+   * (detectSessionInUrl) and turns into a session.
+   */
+  const signInWithGoogle = useCallback(async (): Promise<AuthResult> => {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          // Return to the exact page the buyer started from.
+          redirectTo: `${window.location.origin}${window.location.pathname}`,
+        },
+      });
+      if (error) {
+        const mapped = mapAuthError(error);
+        return { ok: false, error: mapped.message, code: mapped.code };
       }
       return { ok: true };
     } catch (err) {
@@ -288,6 +344,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       signIn,
       signUp,
+      signInWithGoogle,
+      externalProviders,
       signOut,
       sendPasswordReset,
       updatePassword,
@@ -301,6 +359,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       signIn,
       signUp,
+      signInWithGoogle,
+      externalProviders,
       signOut,
       sendPasswordReset,
       updatePassword,

@@ -1,4 +1,13 @@
-# SPA fallback — every path without a matching file serves the app.
-# Existing files (robots.txt, sitemap.xml, images, /assets/*) are always
-# served first, so this only catches client-side routes like /explorer and /vault.
-# Picked up automatically by Cloudflare Pages and Netlify.
+# Client-side routes only. The app is a single-page shell with three views —
+# see PATHS in src/App.tsx — and only these two are deep-linkable.
+#
+# Everything else (assets/, robots.txt, sitemap.xml, icons, manifest) is a real
+# file and is served directly, so unknown paths now return a genuine 404 instead
+# of silently serving index.html. When you add a route to PATHS, add it here too.
+#
+# /vault matters most: it is Safepay's post-payment return URL, so a buyer coming
+# back from the hosted checkout must never hit a 404.
+/vault     /index.html   200
+/vault/    /index.html   200
+/explorer  /index.html   200
+/explorer/ /index.html   200

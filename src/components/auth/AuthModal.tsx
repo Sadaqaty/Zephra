@@ -77,13 +77,48 @@ function IconInput({
   );
 }
 
+/**
+ * Google's four-colour "G". lucide-react ships no brand marks, so this is the
+ * official path set inline to keep the button recognisable and dependency-free.
+ */
+function GoogleIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true" focusable="false">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  );
+}
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   initialMode = 'signin',
   onSignedIn,
 }) => {
-  const { signIn, signUp, sendPasswordReset, updatePassword, resendConfirmation } = useAuth();
+  const {
+    signIn,
+    signUp,
+    signInWithGoogle,
+    externalProviders,
+    sendPasswordReset,
+    updatePassword,
+    resendConfirmation,
+  } = useAuth();
 
   const [mode, setMode] = useState<Mode>(initialMode);
   const [fullName, setFullName] = useState('');
@@ -96,6 +131,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthError, setOauthError] = useState('');
 
   // Support Supabase password-recovery links (#access_token=...&type=recovery)
   useEffect(() => {
@@ -257,10 +294,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setConfirmPassword('');
   };
 
+  /** Leaves the app for Google's consent screen and returns with a session. */
+  const continueWithGoogle = async () => {
+    setError('');
+    setInfo('');
+    setOauthError('');
+    setOauthLoading(true);
+    try {
+      const res = await signInWithGoogle();
+      // On success the browser navigates away, so nothing else to do here.
+      if (!res.ok) setOauthError(res.error ?? 'Could not start Google sign-in.');
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
   const showEmailField = mode !== 'reset';
   const showPasswordField = mode === 'signin' || mode === 'signup' || mode === 'reset';
   const showConfirmField = mode === 'reset';
   const showNameField = mode === 'signup';
+  // Only offer Google when the project has it configured, otherwise the click
+  // would dead-end on a provider that was never given credentials.
+  const showOAuth = (mode === 'signin' || mode === 'signup') && externalProviders.google === true;
 
   const score = passwordScore(password);
   const inputCls = 'field pl-11';
@@ -286,6 +341,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4">
+          {showOAuth && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={continueWithGoogle}
+                disabled={loading || oauthLoading}
+                className="btn btn-lg btn-block border border-line bg-white text-[#1f1f1f] hover:bg-[#f6f8fa]"
+              >
+                {oauthLoading ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <GoogleIcon className="h-[18px] w-[18px]" />
+                )}
+                <span>{oauthLoading ? 'Opening Google…' : 'Continue with Google'}</span>
+              </button>
+
+              {oauthError && <ErrorBanner message={oauthError} />}
+
+              <div className="flex items-center gap-3 text-[11px] font-semibold tracking-wider text-dim uppercase">
+                <span className="h-px flex-1 bg-line" />
+                <span>or</span>
+                <span className="h-px flex-1 bg-line" />
+              </div>
+            </div>
+          )}
+
           {info && (
             <div className="flex items-start gap-2.5 rounded-xl border border-gold/30 bg-gold/10 px-3.5 py-3 text-xs leading-relaxed text-ink">
               <Mail className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
