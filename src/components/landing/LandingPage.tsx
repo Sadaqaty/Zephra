@@ -604,6 +604,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button onClick={onOpenAuth} className="transition-colors hover:text-gold">
               Sign in
             </button>
+            <a href="/privacy" className="transition-colors hover:text-gold">
+              Privacy
+            </a>
+            <a href="/terms" className="transition-colors hover:text-gold">
+              Terms
+            </a>
           </div>
         </div>
       </footer>

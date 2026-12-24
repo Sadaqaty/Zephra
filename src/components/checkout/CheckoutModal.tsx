@@ -269,7 +269,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {error && <ErrorBanner message={error} />}
 
           <p className="text-center text-[10px] leading-relaxed text-dim">
-            Pricing and availability are verified before your payment is captured.
+            Pricing and availability are verified before your payment is captured. Records are
+            delivered to your vault immediately and can&rsquo;t be refunded afterwards — see
+            our{' '}
+            <a href="/terms" className="underline transition-colors hover:text-gold">
+              Terms
+            </a>{' '}
+            and{' '}
+            <a href="/privacy" className="underline transition-colors hover:text-gold">
+              Privacy Policy
+            </a>
+            .
           </p>
         </form>
       )}

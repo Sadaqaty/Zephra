@@ -7,6 +7,7 @@ import { PurchasedLeadsDashboard } from './components/dashboard/PurchasedLeadsDa
 import { CheckoutModal, type CheckoutInput } from './components/checkout/CheckoutModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { AuthProvider, useAuth } from './lib/auth';
+import { LegalPage, type LegalDoc } from './components/legal/LegalPage';
 
 /** View ↔ address bar. Keeps deep links and back/forward working. */
 const PATHS: Record<Tab, string> = {
@@ -21,6 +22,20 @@ function tabFromPath(pathname: string): Tab {
   return 'landing';
 }
 
+/**
+ * Legal documents are standalone pages, not tabs: they have their own chrome-free
+ * layout, their own <title>, and must never be bounced by the sign-in redirects
+ * below (tabFromPath('/privacy') would otherwise read as 'landing' and a
+ * signed-in visitor would be shoved into the explorer).
+ */
+const DOCUMENT_PATHS: LegalDoc[] = ['privacy', 'terms'];
+
+function documentFromPath(pathname: string): LegalDoc | null {
+  return DOCUMENT_PATHS.find(
+    (p) => pathname === `/${p}` || pathname.startsWith(`/${p}/`),
+  ) ?? null;
+}
+
 function AppShell() {
   const { user, loading, signOut } = useAuth();
 
@@ -31,6 +46,9 @@ function AppShell() {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [checkoutInput, setCheckoutInput] = useState<CheckoutInput | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [doc, setDoc] = useState<LegalDoc | null>(() =>
+    documentFromPath(window.location.pathname),
+  );
 
   // Resolve the initial session before rendering gated views.
   const [booted, setBooted] = useState(false);
@@ -40,7 +58,10 @@ function AppShell() {
 
   // Back / forward move between views.
   useEffect(() => {
-    const onPopState = () => setTab(tabFromPath(window.location.pathname));
+    const onPopState = () => {
+      setDoc(documentFromPath(window.location.pathname));
+      setTab(tabFromPath(window.location.pathname));
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -73,7 +94,8 @@ function AppShell() {
    * session — send them home and raise the sign-in sheet.
    */
   useEffect(() => {
-    if (!booted) return;
+    // A document route is outside the tab system — never bounce off it.
+    if (!booted || doc) return;
     if (user && tab === 'landing') {
       setTab('explorer');
       window.history.replaceState({}, '', PATHS.explorer);
@@ -82,17 +104,18 @@ function AppShell() {
       window.history.replaceState({}, '', PATHS.landing);
       openAuth('signin');
     }
-  }, [booted, user, tab, openAuth]);
+  }, [booted, user, tab, doc, openAuth]);
 
   // Keep the address bar in step with the view for every other transition
   // (sign-in, sign-out, order complete) that changes the tab directly.
   useEffect(() => {
-    if (!booted) return;
+    // …but a document route owns its own URL, so leave it alone.
+    if (!booted || doc) return;
     const path = PATHS[tab];
     if (window.location.pathname !== path) {
       window.history.replaceState({}, '', path);
     }
-  }, [booted, tab]);
+  }, [booted, tab, doc]);
 
   const navigate = useCallback(
     (next: Tab) => {
@@ -106,6 +129,7 @@ function AppShell() {
       // the overview is the anonymous index page and no longer applies.
       const target: Tab = user && next === 'landing' ? 'explorer' : next;
 
+      setDoc(null);
       setTab(target);
       if (window.location.pathname !== PATHS[target]) {
         window.history.pushState({}, '', PATHS[target]);
@@ -117,6 +141,7 @@ function AppShell() {
   );
 
   const handleOrderComplete = useCallback(() => {
+    setDoc(null);
     setCheckoutInput(null);
     setRefreshToken((t) => t + 1);
     setTab('dashboard');
@@ -125,7 +150,13 @@ function AppShell() {
 
   const handleSignOut = useCallback(async () => {
     await signOut();
+    setDoc(null);
     setTab('landing');
+    // Land on the overview explicitly: the address-bar effect is skipped while a
+    // document route is active, so it would otherwise leave /privacy in the bar.
+    if (window.location.pathname !== PATHS.landing) {
+      window.history.replaceState({}, '', PATHS.landing);
+    }
     setCheckoutInput(null);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [signOut]);
@@ -146,6 +177,8 @@ function AppShell() {
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-gold border-t-transparent" />
             Restoring session…
           </div>
+        ) : doc ? (
+          <LegalPage doc={doc} />
         ) : tab === 'landing' ? (
           <LandingPage
             onOpenExplorer={() => navigate('explorer')}
