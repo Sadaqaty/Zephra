@@ -44,7 +44,19 @@ import {
   type GeoBox,
   type PinsCachePayload,
 } from '@/lib/api';
-import { STATIC_CITIES, STATIC_COUNTRIES, cityBox, countryBox, findCity, findCountry, type StaticCity, type StaticCountry } from '@/lib/locations';
+import {
+  STATIC_CITIES,
+  STATIC_COUNTRIES,
+  cityBox,
+  countryBox,
+  findCity,
+  findCountry,
+  countriesByFirstLetter,
+  citiesByFirstLetter,
+  jumpToLetter,
+  type StaticCity,
+  type StaticCountry,
+} from '@/lib/locations';
 import type { LeadCategory, MapLead, MapStats, Territory } from '@/lib/database';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Sheet, type Snap } from '@/components/ui/Sheet';
@@ -453,6 +465,7 @@ export const MapExplorer: React.FC<MapProps> = ({
   const [selectedCity, setSelectedCity] = useState('All Cities');
   const [locationBounds, setLocationBounds] = useState<GeoBox | null>(null);
   const [flyTarget, setFlyTarget] = useState<{ center: LatLng; zoom: number } | null>(null);
+  const [focusedSelect, setFocusedSelect] = useState<'country' | 'city' | null>(null);
 
   const boundsRef = useRef<GeoBox | null>(null);
   const leadRequestRef = useRef(0);
@@ -559,6 +572,44 @@ export const MapExplorer: React.FC<MapProps> = ({
     },
     [flyToLocation],
   );
+
+  /* -------------------------------------------------------------- */
+  /* Keyboard navigation: press a letter to jump to countries/cities*/
+  /* -------------------------------------------------------------- */
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Only handle single-character letter keys when a select is focused.
+      if (e.key.length !== 1 || !/[a-zA-Z]/.test(e.key)) return;
+
+      if (focusedSelect === 'country') {
+        const next = jumpToLetter(e.key, countries, selectedCountry);
+        if (next && next !== selectedCountry) {
+          setSelectedCountry(next);
+          // Trigger the country change (fly + load).
+          void handleCountrySelect(next);
+        }
+      } else if (focusedSelect === 'city') {
+        const countryName =
+          selectedCountry === 'All Countries' ? null : selectedCountry;
+        const countryObj = countryName ? findCountry(countryName) : undefined;
+        const cityItems =
+          countryObj ? countryObj.cities.map((c) => c.name) : STATIC_CITIES.map((c) => c.name);
+        const next = jumpToLetter(e.key, cityItems, selectedCity);
+        if (next && next !== selectedCity) {
+          setSelectedCity(next);
+          const cityObj = findCity(next, countryName);
+          if (cityObj) {
+            setLocationBounds(cityBox(cityObj));
+            void flyToLocation(cityBox(cityObj));
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [focusedSelect, selectedCountry, selectedCity, handleCountrySelect, flyToLocation]);
 
   /**
    * Select a city: fly the map there and load its pins in the background.
@@ -918,6 +969,8 @@ export const MapExplorer: React.FC<MapProps> = ({
             <select
               value={selectedCountry}
               onChange={(e) => handleCountrySelect(e.target.value)}
+              onFocus={() => setFocusedSelect('country')}
+              onBlur={() => setFocusedSelect(null)}
               className="field w-full appearance-none pr-10"
               style={{
                 backgroundImage:
@@ -940,6 +993,8 @@ export const MapExplorer: React.FC<MapProps> = ({
               value={selectedCity}
               onChange={(e) => handleCitySelect(e.target.value)}
               disabled={selectedCountry === 'All Countries'}
+              onFocus={() => setFocusedSelect('city')}
+              onBlur={() => setFocusedSelect(null)}
               className="field w-full appearance-none pr-10"
               style={{
                 backgroundImage:
@@ -957,6 +1012,9 @@ export const MapExplorer: React.FC<MapProps> = ({
               ))}
             </select>
           </div>
+          <span className="text-[10px] text-dim mt-1 block">
+            Press a letter while a selector is focused to jump to that letter
+          </span>
           {locationBounds && (
             <button
               onClick={clearLocation}
