@@ -33,8 +33,11 @@ import {
   countLeadsInBounds,
   countLeadsInPolygon,
   createTerritory,
+  fetchCountries,
+  fetchCities,
   fetchLeadCategories,
   fetchLeadsInBounds,
+  fetchLocationBounds,
   fetchMapStats,
   fetchTerritories,
   loadPinsCache,
@@ -42,6 +45,7 @@ import {
   savePinsCache,
   trimCacheToCap,
   type GeoBox,
+  type LocationBounds,
   type PinsCachePayload,
 } from '@/lib/api';
 import type { LeadCategory, MapLead, MapStats, Territory } from '@/lib/database';
@@ -444,6 +448,15 @@ export const MapExplorer: React.FC<MapProps> = ({
 
   const [selectedLead, setSelectedLead] = useState<MapLead | null>(null);
 
+  /* --------------------------- location explorer -------------------------- */
+  const [countries, setCountries] = useState<string[]>([]);
+  const [cities, setCities] = useState<string[]>([]);
+  const [countriesLoading, setCountriesLoading] = useState(true);
+  const [citiesLoading, setCitiesLoading] = useState(false);
+  const [selectedCountry, setSelectedCountry] = useState('All Countries');
+  const [selectedCity, setSelectedCity] = useState('All Cities');
+  const [locationBounds, setLocationBounds] = useState<LocationBounds | null>(null);
+
   const boundsRef = useRef<GeoBox | null>(null);
   const leadRequestRef = useRef(0);
   const countTimerRef = useRef<number | null>(null);
@@ -475,6 +488,15 @@ export const MapExplorer: React.FC<MapProps> = ({
       setLeads(inView.length ? inView : cached.pins.slice(0, 500));
     }
 
+    const loadCountries = async () => {
+      const res = await fetchCountries();
+      if (!alive) return;
+      if (res.data) setCountries(res.data);
+      else if (res.error) setLeadsError(res.error);
+      setCountriesLoading(false);
+    };
+    void loadCountries();
+
     (async () => {
       const [cats, st] = await Promise.all([fetchLeadCategories(), fetchMapStats()]);
       if (!alive) return;
@@ -487,6 +509,100 @@ export const MapExplorer: React.FC<MapProps> = ({
       if (pinsCacheTimerRef.current) window.clearTimeout(pinsCacheTimerRef.current);
     };
   }, []);
+
+  /* Cities for the currently selected country. */
+  useEffect(() => {
+    let alive = true;
+    const loadCities = async () => {
+      setCitiesLoading(true);
+      const res = await fetchCities(selectedCountry === 'All Countries' ? null : selectedCountry);
+      if (!alive) return;
+      if (res.data) setCities(res.data);
+      else if (res.error) setLeadsError(res.error);
+      setCitiesLoading(false);
+      // Reset city when country changes.
+      setSelectedCity('All Cities');
+      setLocationBounds(null);
+    };
+    void loadCities();
+    return () => {
+      alive = false;
+    };
+  }, [selectedCountry]);
+
+  /**
+   * Fly the map to a location and load its pins.
+   */
+  const flyToLocation = useCallback(
+    async (bounds: LocationBounds) => {
+      const center: LatLng = [
+        (bounds.south + bounds.north) / 2,
+        (bounds.west + bounds.east) / 2,
+      ];
+      const latSpan = bounds.north - bounds.south;
+      const lngSpan = bounds.east - bounds.west;
+      const maxSpan = Math.max(latSpan, lngSpan);
+      const zoom = Math.max(6, Math.min(14, Math.round(10 - Math.log2(maxSpan * 4))));
+      (window as any).__laasFlyTo?.(center, zoom);
+      void loadViewportRef.current?.(bounds);
+    },
+    [],
+  );
+
+  /**
+   * Select a country: fetch its bounds, fly the map there, load its pins.
+   */
+  const handleCountrySelect = useCallback(
+    async (country: string) => {
+      setSelectedCountry(country);
+      setSelectedCity('All Cities');
+      setLocationBounds(null);
+      const res = await fetchLocationBounds(country, null);
+      if (res.error) {
+        setLeadsError(res.error);
+        return;
+      }
+      if (res.data) {
+        setLocationBounds(res.data);
+        await flyToLocation(res.data);
+      }
+    },
+    [flyToLocation],
+  );
+
+  /**
+   * Select a city: fetch its bounds, fly the map there, load its pins.
+   */
+  const handleCitySelect = useCallback(
+    async (city: string) => {
+      setSelectedCity(city);
+      const res = await fetchLocationBounds(
+        selectedCountry === 'All Countries' ? null : selectedCountry,
+        city,
+      );
+      if (res.error) {
+        setLeadsError(res.error);
+        return;
+      }
+      if (res.data) {
+        setLocationBounds(res.data);
+        await flyToLocation(res.data);
+      }
+    },
+    [selectedCountry, flyToLocation],
+  );
+
+  /** Clear the location filter and return to free map exploration. */
+  const clearLocation = useCallback(() => {
+    setSelectedCountry('All Countries');
+    setSelectedCity('All Cities');
+    setLocationBounds(null);
+    setLeads([]);
+    leadsRef.current = new Map();
+    loadedBoxRef.current = null;
+    loadedCategoryRef.current = category;
+    setLeadsError('');
+  }, [category]);
 
   const loadTerritories = useCallback(async () => {
     setTerritoriesLoading(true);
@@ -530,6 +646,7 @@ export const MapExplorer: React.FC<MapProps> = ({
    * flick doesn't launch a storm of requests.
    */
   const debounceRef = useRef<number | null>(null);
+  const loadViewportRef = useRef<((b: GeoBox) => void) | null>(null);
 
   const runLoad = useCallback(
     async (b: GeoBox) => {
@@ -608,28 +725,35 @@ export const MapExplorer: React.FC<MapProps> = ({
 
   const loadViewport = useCallback(
     (b: GeoBox) => {
-      boundsRef.current = b;
+      // When a location is selected, lock to its bounds instead of map drift.
+      const target = locationBounds ?? b;
+      boundsRef.current = target;
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
       debounceRef.current = window.setTimeout(() => {
         debounceRef.current = null;
-        void runLoad(b);
+        void runLoad(target);
       }, 150);
     },
-    [runLoad],
+    [runLoad, locationBounds],
   );
 
   useEffect(
-    () => () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    () => {
+      loadViewportRef.current = loadViewport;
+      return () => {
+        if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      };
     },
-    [],
+    [loadViewport, debounceRef],
   );
 
   const handleBounds = useCallback(
     (b: { north: number; south: number; east: number; west: number }) => {
+      // When a location is selected, ignore manual map drift until cleared.
+      if (locationBounds) return;
       void loadViewport(b);
     },
-    [loadViewport],
+    [loadViewport, locationBounds],
   );
 
   useEffect(() => {
@@ -727,7 +851,7 @@ export const MapExplorer: React.FC<MapProps> = ({
     if (!requireAuth()) return;
     if (available === null || available === 0) return;
     const count = Math.min(Math.max(volume, 1), available);
-    const b = boundsRef.current;
+    const b = locationBounds ?? boundsRef.current;
     const polygon = b ? boundsToPolygon(b) : undefined;
     onInitiateCheckout({ leadCount: count, category, polygon });
   };
@@ -794,6 +918,69 @@ export const MapExplorer: React.FC<MapProps> = ({
         )}
       </div>
 
+      {/* Location explorer — Country → City */}
+      <div>
+        <label className="label flex items-center gap-1.5">
+          <MapPin className="h-3.5 w-3.5 text-gold" /> Location
+        </label>
+        <div className="space-y-2">
+          <div>
+            <select
+              value={selectedCountry}
+              onChange={(e) => handleCountrySelect(e.target.value)}
+              disabled={countriesLoading}
+              className="field w-full appearance-none pr-10"
+              style={{
+                backgroundImage:
+                  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239199a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3E/svg%3E\")",
+                backgroundRepeat: 'no-repeat',
+                backgroundPosition: 'right 0.9rem center',
+                backgroundSize: '16px 16px',
+              }}
+            >
+              <option value="All Countries">All Countries</option>
+              {countries.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            {countriesLoading && <span className="text-[10px] text-dim">Loading countries…</span>}
+          </div>
+          <div>
+            <select
+              value={selectedCity}
+              onChange={(e) => handleCitySelect(e.target.value)}
+              disabled={citiesLoading || selectedCountry === 'All Countries'}
+              className="field w-full appearance-none pr-10"
+              style={{
+                backgroundImage:
+                  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239199a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3E/svg%3E\")",
+                backgroundRepeat: 'no-repeat',
+                backgroundPosition: 'right 0.9rem center',
+                backgroundSize: '16px 16px',
+              }}
+            >
+              <option value="All Cities">All Cities</option>
+              {cities.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            {citiesLoading && <span className="text-[10px] text-dim">Loading cities…</span>}
+          </div>
+          {locationBounds && (
+            <button
+              onClick={clearLocation}
+              className="btn btn-xs btn-ghost w-auto text-[10px] self-start"
+            >
+              <X className="h-3 w-3 mr-1" /> Clear location
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Category filter */}
       <div>
         <label className="label flex items-center gap-1.5">
@@ -858,17 +1045,6 @@ export const MapExplorer: React.FC<MapProps> = ({
           <span className="text-mute">Price per lead</span>
           <span className="font-semibold text-ink">from PKR 3</span>
         </div>
-      </div>
-
-      {/* Security note */}
-      <div className="inset-panel space-y-1.5 p-3.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-          <Lock className="h-3.5 w-3.5 text-gold" /> Server-side protected
-        </div>
-        <p className="text-[11px] leading-relaxed text-mute">
-          Phones, emails and addresses never leave the database until payment clears — they are
-          copied into your private vault only after fulfilment.
-        </p>
       </div>
 
       {leadsError && <ErrorBanner message={leadsError} />}
@@ -952,7 +1128,7 @@ export const MapExplorer: React.FC<MapProps> = ({
           noWrap={true}
         />
 
-        <MapBoundsReporter onBounds={handleBounds} deps={[category]} />
+        <MapBoundsReporter onBounds={handleBounds} deps={[category, locationBounds]} />
 
         {!drawMode && (
           <ClusterMarkers

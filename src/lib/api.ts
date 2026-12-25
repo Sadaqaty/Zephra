@@ -136,6 +136,63 @@ export async function countLeadsInPolygon(geojson: any): Promise<number | null> 
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Location lookup (Country → City)                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface LocationBounds {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+/** All countries that have leads, alphabetically. */
+export async function fetchCountries(): Promise<ApiResult<string[]>> {
+  try {
+    const { data, error } = await supabase.rpc('get_countries');
+    if (error) return fail(message(error, 'Could not load countries'));
+    return { data: ((data as { c: string }[]) ?? []).map((r) => r.c), error: null };
+  } catch (err) {
+    return fail(message(err, 'Could not load countries'));
+  }
+}
+
+/** All cities for `country` (or all cities when `country` is null/empty). */
+export async function fetchCities(country: string | null): Promise<ApiResult<string[]>> {
+  try {
+    const { data, error } = await supabase.rpc('get_cities', {
+      p_country: country && country !== 'All Countries' ? country : null,
+    });
+    if (error) return fail(message(error, 'Could not load cities'));
+    return { data: ((data as { ct: string }[]) ?? []).map((r) => r.ct), error: null };
+  } catch (err) {
+    return fail(message(err, 'Could not load cities'));
+  }
+}
+
+/**
+ * Bounding box for `country` (and optionally `city`), used to fly the map to
+ * a selected area. Returns null when no leads exist for that location.
+ */
+export async function fetchLocationBounds(
+  country: string | null,
+  city: string | null,
+): Promise<ApiResult<LocationBounds | null>> {
+  try {
+    const { data, error } = await supabase.rpc('get_location_bounds', {
+      p_country: country && country !== 'All Countries' ? country : null,
+      p_city: city && city !== 'All Cities' ? city : null,
+    });
+    if (error) return fail(message(error, 'Could not load location bounds'));
+    const row = (data as LocationBounds[] ?? [])[0];
+    if (!row) return { data: null, error: null };
+    return { data: row, error: null };
+  } catch (err) {
+    return fail(message(err, 'Could not load location bounds'));
+  }
+}
+
 export interface GeoBox {
   south: number;
   west: number;
