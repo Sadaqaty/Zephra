@@ -52,7 +52,7 @@ function Section({
 
 function Eyebrow({ children }: { children: React.ReactNode }) {
   return (
-    <span className="mb-3 block text-[11px] font-bold uppercase tracking-[0.18em] text-gold">
+    <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.18em] text-gold">
       {children}
     </span>
   );
@@ -84,7 +84,6 @@ const FEATURES = [
     title: 'Digital territory fences',
     body: 'Draw any polygon on the map. It is stored as a real PostGIS geography, so point-in-polygon matching happens in the database — not in your browser.',
     span: 'md:col-span-2',
-    accent: true,
   },
   {
     icon: <Bell className="h-5 w-5" />,
@@ -171,139 +170,63 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* HERO                                                              */}
       {/* ================================================================= */}
-      <section className="relative overflow-hidden border-b border-line">
-        {/* ambient glow */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full opacity-[0.55] blur-[110px]"
-          style={{
-            background:
-              'radial-gradient(closest-side, rgba(217,155,56,.34), rgba(217,155,56,0))',
-          }}
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.35]"
-          style={{
-            backgroundImage:
-              'linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px)',
-            backgroundSize: '56px 56px',
-            maskImage: 'radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 100%)',
-            WebkitMaskImage:
-              'radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 100%)',
-          }}
-        />
+      <section className="border-b border-line/50">
+        <div className="relative mx-auto max-w-[1400px] px-4 pb-20 pt-16 sm:px-6 sm:pt-20 lg:px-8 lg:pb-24 lg:pt-24">
+          <div ref={heroRef} className={cn('reveal', heroIn && 'in')}>
+            <span className="inline-flex items-center gap-2 rounded-full border border-gold/20 bg-gold/5 px-3 py-1.5 text-[10px] font-semibold text-gold">
+              <Sparkles className="h-3 w-3" />
+              Zephra · Geospatial lead intelligence
+            </span>
 
-        <div className="relative mx-auto max-w-[1600px] px-4 pb-16 pt-12 sm:px-6 sm:pt-16 lg:px-8 lg:pb-24 lg:pt-24">
-          <div
-            ref={heroRef}
-            className={cn(
-              'grid items-center gap-10 lg:grid-cols-12 lg:gap-14',
-              'reveal',
-              heroIn && 'in',
-            )}
-          >
-            {/* Copy ------------------------------------------------------- */}
-            <div className="lg:col-span-6 xl:col-span-6">
-              <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] font-semibold text-gold">
-                <Sparkles className="h-3.5 w-3.5" />
-                Zephra · Geospatial lead intelligence
-              </span>
+            <h1 className="mt-4 text-[2rem] font-extrabold leading-[1.1] tracking-tight text-ink sm:text-[2.75rem] lg:text-[3.25rem]">
+              Your territory,{' '}
+              <span className="text-gold">watched in real time.</span>
+            </h1>
 
-              <h1 className="mt-5 text-[2.15rem] font-extrabold leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-[3.4rem]">
-                Your territory,{' '}
-                <span className="text-gradient">watched in real time.</span>
-              </h1>
+            <p className="mt-5 max-w-lg text-[14px] leading-relaxed text-mute sm:text-base">
+              Explore <span className="font-semibold text-ink">{totalLabel}</span> verified
+              business records on a live map. Draw a fence around the area you cover and Zephra
+              emails you the moment a new lead lands inside it — no refreshes, no polling.
+            </p>
 
-              <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-mute sm:text-base">
-                Explore <span className="font-semibold text-ink">{totalLabel}</span> verified
-                business records on a live map. Draw a fence around the area you cover and Zephra
-                emails you the moment a new lead lands inside it — no refreshes, no polling.
-              </p>
-
-              {/* CTAs */}
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <button onClick={onOpenExplorer} className="btn btn-lg btn-primary">
-                  <MapPin className="h-4 w-4" />
-                  Open the map
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-                <button onClick={onOpenSignup} className="btn btn-lg btn-ghost">
-                  Create free account
-                </button>
-              </div>
-
-              <p className="mt-3 text-xs text-dim">
-                No card required to explore ·{' '}
-                <button
-                  onClick={onOpenAuth}
-                  className="text-mute underline decoration-line2 underline-offset-4 transition-colors hover:text-gold"
-                >
-                  I already have an account
-                </button>
-              </p>
-
-              {/* Trust row */}
-              <ul className="mt-8 grid gap-2.5 border-t border-line pt-6 text-xs text-mute sm:grid-cols-2">
-                {[
-                  'Contact details locked until you pay',
-                  'Pricing computed server-side',
-                  'Email alerts per territory',
-                  'CSV export from your vault',
-                ].map((t) => (
-                  <li key={t} className="flex items-start gap-2">
-                    <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-gold" />
-                    <span>{t}</span>
-                  </li>
-                ))}
-              </ul>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <button onClick={onOpenExplorer} className="btn btn-lg btn-primary w-full sm:w-auto">
+                <MapPin className="h-4 w-4" />
+                Open the map
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </button>
+              <button onClick={onOpenSignup} className="btn btn-lg btn-ghost w-full sm:w-auto">
+                Create free account
+              </button>
             </div>
 
-            {/* Visual ---------------------------------------------------- */}
-            <div className="lg:col-span-6 xl:col-span-6">
-              <div className="relative">
-                <div className="card overflow-hidden p-2">
-                  <div className="relative overflow-hidden rounded-xl">
-                    <img
-                      src={heroVisual}
-                      alt="World map of indexed business leads"
-                      className="block w-full select-none"
-                      loading="eager"
-                      decoding="async"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-obsidian/70 via-transparent to-transparent" />
+            <div className="mt-8 flex items-center gap-4 text-xs text-mute sm:gap-6">
+              <div className="flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-gold" />
+                <span>Contact details locked until you pay</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-gold" />
+                <span>Pricing computed server-side</span>
+              </div>
+            </div>
+          </div>
 
-                    {/* floating chips */}
-                    <div className="absolute left-3 top-3 flex flex-wrap gap-2 sm:left-4 sm:top-4">
-                      <span className="badge badge-gold glass">Live index</span>
-                    </div>
-
-                    <div className="absolute inset-x-3 bottom-3 grid grid-cols-2 gap-2 sm:inset-x-4 sm:bottom-4">
-                      <div className="glass rounded-xl border border-line p-2.5 sm:p-3">
-                        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gold">
-                          <Bell className="h-3 w-3" /> Fence alert
-                        </span>
-                        <span className="mt-1 block text-[11px] font-semibold leading-snug text-ink">
-                          New lead inside “Lahore North”
-                        </span>
-                      </div>
-                      <div className="glass rounded-xl border border-line p-2.5 sm:p-3">
-                        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ok">
-                          <Check className="h-3 w-3" /> Order fulfilled
-                        </span>
-                        <span className="mt-1 block text-[11px] font-semibold leading-snug text-ink">
-                          Contacts unlocked to your vault
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* offset glow frame */}
-                <div
-                  aria-hidden
-                  className="absolute -inset-3 -z-10 rounded-[26px] border border-gold/15"
+          {/* Visual — right side, clean */}
+          <div className="mt-12 sm:mt-0 lg:mt-0 flex justify-center">
+            <div className="card overflow-hidden rounded-2xl border border-line/50 shadow-soft">
+              <div className="relative overflow-hidden rounded-xl bg-surface2/50">
+                <img
+                  src={heroVisual}
+                  alt="World map of indexed business leads"
+                  className="block w-full select-none opacity-90"
+                  loading="eager"
+                  decoding="async"
                 />
+                <div className="absolute inset-0 bg-gradient-to-t from-surface/80 via-transparent to-transparent" />
+                <div className="absolute left-4 top-4 flex flex-wrap gap-2">
+                  <span className="badge badge-gold glass">Live index</span>
+                </div>
               </div>
             </div>
           </div>
@@ -311,60 +234,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </section>
 
       {/* ================================================================= */}
-      {/* STATS STRIP                                                       */}
-      {/* ================================================================= */}
-      <Section className="border-b border-line bg-surface/40">
-        <div className="mx-auto grid max-w-[1600px] grid-cols-2 gap-px overflow-hidden px-4 sm:px-6 lg:grid-cols-4 lg:px-8">
-          {[
-            { value: totalLabel, label: 'Verified leads indexed' },
-            { value: stats ? stats.categories.toLocaleString() : '—', label: 'Business categories' },
-            { value: '< 1s', label: 'Alert queue to inbox' },
-            { value: '100%', label: 'Fulfilment verified server-side' },
-          ].map((s, i) => (
-            <div
-              key={s.label}
-              className={cn(
-                'px-4 py-6 text-center sm:py-8',
-                i % 2 === 1 && 'border-l border-line/70',
-                i >= 2 && 'border-t border-line/70 lg:border-t-0',
-                i === 2 && 'lg:border-l lg:border-line/70',
-                i === 3 && 'lg:border-l lg:border-line/70',
-              )}
-            >
-              <div className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-                {s.value}
-              </div>
-              <div className="mt-1 text-[11px] uppercase tracking-[0.1em] text-mute sm:text-xs">
-                {s.label}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      {/* ================================================================= */}
       {/* HOW IT WORKS                                                      */}
       {/* ================================================================= */}
-      <Section className="border-b border-line">
-        <div className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-          <div className="max-w-2xl">
+      <Section className="border-b border-line/50" id="how-it-works">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="max-w-2xl mb-12">
             <Eyebrow>How it works</Eyebrow>
-            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl lg:text-4xl">
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
               Three steps from a blank map to a live feed.
             </h2>
           </div>
 
-          <ol className="mt-10 grid gap-5 md:grid-cols-3">
+          <ol className="grid gap-6 md:grid-cols-3">
             {STEPS.map((s, i) => (
-              <li key={s.title} className="card card-hover relative p-6">
-                <span className="absolute right-5 top-4 text-5xl font-extrabold text-line2/60">
+              <li key={s.title} className="card p-6 border border-line/50 hover:border-gold/50 transition-colors">
+                <span className="absolute right-5 top-4 text-4xl font-extrabold text-line/50">
                   {i + 1}
                 </span>
-                <span className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-gold/30 bg-gold/10 text-gold">
+                <span className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-gold/20 bg-gold/5 text-gold">
                   {s.icon}
                 </span>
-                <h3 className="relative mt-4 text-base font-bold text-ink">{s.title}</h3>
-                <p className="relative mt-2 text-sm leading-relaxed text-mute">{s.body}</p>
+                <h3 className="relative mt-5 text-base font-bold text-ink">{s.title}</h3>
+                <p className="relative mt-2.5 text-sm leading-relaxed text-mute">{s.body}</p>
               </li>
             ))}
           </ol>
@@ -374,50 +265,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* FEATURES                                                          */}
       {/* ================================================================= */}
-      <Section className="border-b border-line">
-        <div className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <Section className="border-b border-line/50 bg-surface/30" id="features">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end mb-12">
             <div className="max-w-2xl">
               <Eyebrow>Built for speed and safety</Eyebrow>
-              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl lg:text-4xl">
-                Everything the old build faked, made real.
+              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                Everything made real.
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-mute">
-              Orders, payments, fulfilment and alerts all run through the database and Edge
-              Functions — the browser never decides a price or a permission.
+              Orders, payments, fulfilment and alerts all run through the database — the
+              browser never decides a price or a permission.
             </p>
           </div>
 
-          <div className="mt-10 grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             {FEATURES.map((f) => (
               <div
                 key={f.title}
                 className={cn(
-                  'card card-hover relative overflow-hidden p-6',
+                  'card p-5 border border-line/50',
                   f.span,
-                  f.accent && 'border-gold/25',
                 )}
               >
-                {f.accent && (
-                  <div
-                    aria-hidden
-                    className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full blur-3xl"
-                    style={{ background: 'rgba(217,155,56,.18)' }}
-                  />
-                )}
                 <span
-                  className={cn(
-                    'relative flex h-11 w-11 items-center justify-center rounded-xl border',
-                    f.accent
-                      ? 'border-gold/40 bg-gold/15 text-gold'
-                      : 'border-line bg-obsidian text-mute',
-                  )}
+                  className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-line/50 bg-surface/50 text-mute"
                 >
                   {f.icon}
                 </span>
-                <h3 className="relative mt-4 text-base font-bold text-ink">{f.title}</h3>
-                <p className="relative mt-2 text-sm leading-relaxed text-mute">{f.body}</p>
+                <h3 className="mt-4 text-sm font-bold text-ink">{f.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-mute">{f.body}</p>
               </div>
             ))}
           </div>
@@ -425,56 +303,55 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </Section>
 
       {/* ================================================================= */}
-      {/* SECURITY BAND                                                     */}
+      {/* SECURITY                                                          */}
       {/* ================================================================= */}
-      <Section className="border-b border-line bg-surface/40">
-        <div className="mx-auto grid max-w-[1600px] items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:px-8 lg:py-24">
-          <div>
-            <Eyebrow>Security model</Eyebrow>
-            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl lg:text-4xl">
-              The anon key can’t read a single phone number.
-            </h2>
-            <p className="mt-4 text-sm leading-relaxed text-mute sm:text-[15px]">
-              Row Level Security is enabled on every table, and the lead tables are fully
-              revoked from public roles. What’s left are masked, read-only functions that
-              return names and coordinates — never contact details.
-            </p>
-
-            <ul className="mt-6 space-y-3">
-              {[
-                'Leads & contacts: no client access at all',
-                'Orders: your rows only, insert-only, price rewritten by trigger',
-                'Fulfilment: callable only with the service-role key',
-                'Profiles: column grants block role escalation',
-              ].map((t) => (
-                <li key={t} className="flex items-start gap-2.5 text-sm text-ink">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
-                  <span className="text-mute">{t}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* terminal-ish panel */}
-          <div className="card overflow-hidden">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-              <span className="h-2.5 w-2.5 rounded-full bg-bad/70" />
-              <span className="h-2.5 w-2.5 rounded-full bg-warn/70" />
-              <span className="h-2.5 w-2.5 rounded-full bg-ok/70" />
-              <span className="ml-2 text-[11px] text-dim">anon key → /rest/v1/leads</span>
+      <Section className="border-b border-line/50" id="security">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="grid gap-12 lg:grid-cols-2 lg:items-start">
+            <div>
+              <Eyebrow>Security model</Eyebrow>
+              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                The anon key can’t read a single phone number.
+              </h2>
+              <p className="mt-4 text-sm leading-relaxed text-mute">
+                Row Level Security is enabled on every table, and the lead tables are fully
+                revoked from public roles. What’s left are masked, read-only functions that
+                return names and coordinates — never contact details.
+              </p>
+              <ul className="mt-6 space-y-3">
+                {[
+                  'Leads & contacts: no client access at all',
+                  'Orders: your rows only, insert-only, price rewritten by trigger',
+                  'Fulfilment: callable only with the service-role key',
+                ].map((t) => (
+                  <li key={t} className="flex items-start gap-2.5 text-sm text-ink">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
+                    <span className="text-mute">{t}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <pre className="overflow-x-auto px-4 py-4 text-[12px] leading-relaxed sm:text-[13px]">
-              <code>
-                <span className="text-mute">{'GET /rest/v1/leads?select=*\n'}</span>
-                <span className="text-bad">{'HTTP/1.1 401 Unauthorized\n\n'}</span>
-                <span className="text-mute">{'→ public.get_leads_in_bounds(...)\n'}</span>
-                <span className="text-ok">{'HTTP/1.1 200 OK\n'}</span>
-                <span className="text-dim">{'  [ id, name, rating, latitude, … ]'}</span>
-              </code>
-            </pre>
-            <div className="flex items-center gap-2 border-t border-line px-4 py-3 text-[11px] text-mute">
-              <Database className="h-3.5 w-3.5 text-gold" />
-              Phone, email and address are never in the payload.
+
+            <div className="card overflow-hidden rounded-xl border border-line/50 shadow-soft">
+              <div className="flex items-center gap-2 border-b border-line/50 px-4 py-3">
+                <span className="h-2.5 w-2.5 rounded-full bg-bad/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-warn/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-ok/70" />
+                <span className="ml-2 text-[10px] text-dim">anon key → /rest/v1/leads</span>
+              </div>
+              <pre className="overflow-x-auto px-4 py-4 text-[11px] leading-relaxed sm:text-[12px]">
+                <code>
+                  <span className="text-mute">{'GET /rest/v1/leads?select=*\n'}</span>
+                  <span className="text-bad">{'HTTP/1.1 401 Unauthorized\n\n'}</span>
+                  <span className="text-mute">{'→ public.get_leads_in_bounds(...)\n'}</span>
+                  <span className="text-ok">{'HTTP/1.1 200 OK\n'}</span>
+                  <span className="text-dim">{'  [ id, name, rating, latitude, … ]'}</span>
+                </code>
+              </pre>
+              <div className="flex items-center gap-2 border-t border-line/50 px-4 py-3 text-[10px] text-mute">
+                <Database className="h-3 w-3 text-gold" />
+                <span>Phone, email and address are never in the payload.</span>
+              </div>
             </div>
           </div>
         </div>
@@ -483,11 +360,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* PRICING                                                           */}
       {/* ================================================================= */}
-      <Section className="border-b border-line">
-        <div className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-          <div className="mx-auto max-w-2xl text-center">
+      <Section className="border-b border-line/50 bg-surface/30" id="pricing">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="mx-auto max-w-2xl text-center mb-12">
             <Eyebrow>Pricing</Eyebrow>
-            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl lg:text-4xl">
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
               The bigger the batch, the cheaper the lead.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-mute">
@@ -496,27 +373,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
           </div>
 
-          <div className="mx-auto mt-10 grid max-w-4xl gap-4 sm:grid-cols-3">
+          <div className="grid max-w-[960px] mx-auto gap-4 sm:grid-cols-3">
             {TIERS.map((t) => (
               <div
                 key={t.label}
                 className={cn(
-                  'card card-hover relative p-6 text-center',
-                  t.best && 'border-gold/40 shadow-glow',
+                  'card p-6 text-center border border-line/50',
+                  t.best
+                    ? 'border-gold/50 bg-surface shadow-glow relative'
+                    : 'hover:border-gold/30 transition-colors',
                 )}
               >
                 {t.best && (
-                  <span className="badge badge-gold absolute -top-2.5 left-1/2 -translate-x-1/2">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 badge badge-gold text-[10px]">
                     Most popular
                   </span>
                 )}
-                <h3 className="text-sm font-bold uppercase tracking-wider text-mute">{t.label}</h3>
+                <h3 className="text-sm font-bold uppercase tracking-wider text-mute">
+                  {t.label}
+                </h3>
                 <div className="mt-4 flex items-baseline justify-center gap-1">
-                  <span className="text-4xl font-extrabold tracking-tight text-ink">
-                    {t.price}
-                  </span>
+                  <span className="text-3xl font-extrabold tracking-tight text-ink">{t.price}</span>
                   <span className="text-sm font-semibold text-mute">PKR</span>
-                  <span className="text-sm text-dim">/{t.per}</span>
+                  <span className="text-xs text-dim">/{t.per}</span>
                 </div>
                 <p className="mt-2 text-xs text-mute">{t.range}</p>
               </div>
@@ -528,18 +407,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* FAQ                                                               */}
       {/* ================================================================= */}
-      <Section className="border-b border-line bg-surface/40">
-        <div className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-          <div className="max-w-2xl">
+      <Section className="border-b border-line/50" id="faq">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="max-w-2xl mb-12">
             <Eyebrow>FAQ</Eyebrow>
-            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl lg:text-4xl">
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
               Questions teams ask before their first order.
             </h2>
           </div>
 
-          <dl className="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-2">
+          <dl className="grid gap-x-10 gap-y-8 md:grid-cols-2">
             {FAQS.map((f) => (
-              <div key={f.q} className="border-t border-line pt-6">
+              <div key={f.q} className="border-t border-line/50 pt-6">
                 <h3 className="text-base font-bold text-ink">{f.q}</h3>
                 <dd className="mt-2 text-sm leading-relaxed text-mute">{f.a}</dd>
               </div>
@@ -551,14 +430,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* CTA                                                               */}
       {/* ================================================================= */}
-      <Section>
-        <div className="mx-auto max-w-[1600px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-          <div className="card relative overflow-hidden p-8 sm:p-12">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full blur-3xl"
-              style={{ background: 'rgba(217,155,56,.2)' }}
-            />
+      <Section className="border-b border-line/50">
+        <div className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div className="card relative overflow-hidden p-8 sm:p-12 rounded-2xl border border-gold/20 shadow-soft">
             <div className="relative flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
               <div className="max-w-xl">
                 <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
@@ -570,11 +444,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </p>
               </div>
               <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
-                <button onClick={onOpenExplorer} className="btn btn-lg btn-primary">
+                <button onClick={onOpenExplorer} className="btn btn-lg btn-primary w-full sm:w-auto">
                   <MapPin className="h-4 w-4" />
                   Open the map
                 </button>
-                <button onClick={onOpenSignup} className="btn btn-lg btn-ghost">
+                <button onClick={onOpenSignup} className="btn btn-lg btn-ghost w-full sm:w-auto">
                   Sign up free
                 </button>
               </div>
@@ -586,22 +460,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ================================================================= */}
       {/* FOOTER                                                            */}
       {/* ================================================================= */}
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+      <footer className="border-t border-line/50">
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5">
-            <img src="/zephra-tile.png" alt="" width={28} height={28} className="h-7 w-7 rounded-lg" />
+            <img src="/zephra-mark.png" alt="" width={24} height={24} className="h-6 w-6" />
             <span className="text-xs text-mute">
               © {new Date().getFullYear()} Zephra — Geospatial lead intelligence
             </span>
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-dim">
-            <button onClick={onOpenExplorer} className="transition-colors hover:text-gold">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-mute">
+            <button onClick={onOpenExplorer} className="transition-colors hover:text-ink">
               Explorer
             </button>
-            <button onClick={onOpenSignup} className="transition-colors hover:text-gold">
+            <button onClick={onOpenSignup} className="transition-colors hover:text-ink">
               Create account
             </button>
-            <button onClick={onOpenAuth} className="transition-colors hover:text-gold">
+            <button onClick={onOpenAuth} className="transition-colors hover:text-ink">
               Sign in
             </button>
             <a href="/privacy" className="transition-colors hover:text-gold">
