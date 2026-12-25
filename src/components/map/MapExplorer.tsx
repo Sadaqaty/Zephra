@@ -33,11 +33,8 @@ import {
   countLeadsInBounds,
   countLeadsInPolygon,
   createTerritory,
-  fetchCountries,
-  fetchCities,
   fetchLeadCategories,
   fetchLeadsInBounds,
-  fetchLocationBounds,
   fetchMapStats,
   fetchTerritories,
   loadPinsCache,
@@ -45,9 +42,9 @@ import {
   savePinsCache,
   trimCacheToCap,
   type GeoBox,
-  type LocationBounds,
   type PinsCachePayload,
 } from '@/lib/api';
+import { STATIC_CITIES, STATIC_COUNTRIES, cityBox, countryBox, findCity, findCountry, type StaticCity, type StaticCountry } from '@/lib/locations';
 import type { LeadCategory, MapLead, MapStats, Territory } from '@/lib/database';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Sheet, type Snap } from '@/components/ui/Sheet';
@@ -364,12 +361,12 @@ function DrawLayer({
   );
 }
 
-/** Exposes map flying to the sidebar without prop-drilling the map instance. */
+/** Exposes smooth map flying to the sidebar without prop-drilling the map instance. */
 function FlyToBridge() {
   const map = useMap();
   useEffect(() => {
-    (window as any).__laasFlyTo = (center: LatLng, zoom: number) => {
-      map.setView(center, zoom, { animate: true });
+    (window as any).__laasFlyTo = (center: LatLng, zoom: number, duration = 2.5) => {
+      map.flyTo(center, zoom, { duration, easeLinearity: 0.25 });
     };
     return () => {
       delete (window as any).__laasFlyTo;
@@ -449,13 +446,12 @@ export const MapExplorer: React.FC<MapProps> = ({
   const [selectedLead, setSelectedLead] = useState<MapLead | null>(null);
 
   /* --------------------------- location explorer -------------------------- */
-  const [countries, setCountries] = useState<string[]>([]);
+  const [countries] = useState<string[]>(STATIC_COUNTRIES.map((c) => c.name));
   const [cities, setCities] = useState<string[]>([]);
-  const [countriesLoading, setCountriesLoading] = useState(true);
-  const [citiesLoading, setCitiesLoading] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState('All Countries');
   const [selectedCity, setSelectedCity] = useState('All Cities');
-  const [locationBounds, setLocationBounds] = useState<LocationBounds | null>(null);
+  const [locationBounds, setLocationBounds] = useState<GeoBox | null>(null);
+  const [flyTarget, setFlyTarget] = useState<{ center: LatLng; zoom: number } | null>(null);
 
   const boundsRef = useRef<GeoBox | null>(null);
   const leadRequestRef = useRef(0);
@@ -488,15 +484,6 @@ export const MapExplorer: React.FC<MapProps> = ({
       setLeads(inView.length ? inView : cached.pins.slice(0, 500));
     }
 
-    const loadCountries = async () => {
-      const res = await fetchCountries();
-      if (!alive) return;
-      if (res.data) setCountries(res.data);
-      else if (res.error) setLeadsError(res.error);
-      setCountriesLoading(false);
-    };
-    void loadCountries();
-
     (async () => {
       const [cats, st] = await Promise.all([fetchLeadCategories(), fetchMapStats()]);
       if (!alive) return;
@@ -510,83 +497,79 @@ export const MapExplorer: React.FC<MapProps> = ({
     };
   }, []);
 
-  /* Cities for the currently selected country. */
+  /* Cities for the currently selected country (static list, no network). */
   useEffect(() => {
-    let alive = true;
-    const loadCities = async () => {
-      setCitiesLoading(true);
-      const res = await fetchCities(selectedCountry === 'All Countries' ? null : selectedCountry);
-      if (!alive) return;
-      if (res.data) setCities(res.data);
-      else if (res.error) setLeadsError(res.error);
-      setCitiesLoading(false);
-      // Reset city when country changes.
+    if (selectedCountry === 'All Countries') {
+      setCities([]);
       setSelectedCity('All Cities');
       setLocationBounds(null);
-    };
-    void loadCities();
-    return () => {
-      alive = false;
-    };
+      setFlyTarget(null);
+      return;
+    }
+    const country = findCountry(selectedCountry);
+    if (!country) {
+      setCities([]);
+      setSelectedCity('All Cities');
+      setLocationBounds(null);
+      setFlyTarget(null);
+      return;
+    }
+    setCities(country.cities.map((c) => c.name));
+    setSelectedCity('All Cities');
+    setLocationBounds(null);
+    setFlyTarget(null);
   }, [selectedCountry]);
 
   /**
-   * Fly the map to a location and load its pins.
+   * Fly the map to a location with a smooth animation, then load its pins in
+   * the background. Returns when the animation starts (leads load async).
    */
   const flyToLocation = useCallback(
-    async (bounds: LocationBounds) => {
-      const center: LatLng = [
-        (bounds.south + bounds.north) / 2,
-        (bounds.west + bounds.east) / 2,
-      ];
-      const latSpan = bounds.north - bounds.south;
-      const lngSpan = bounds.east - bounds.west;
+    async (box: GeoBox) => {
+      const center: LatLng = [(box.south + box.north) / 2, (box.west + box.east) / 2];
+      const latSpan = box.north - box.south;
+      const lngSpan = box.east - box.west;
       const maxSpan = Math.max(latSpan, lngSpan);
       const zoom = Math.max(6, Math.min(14, Math.round(10 - Math.log2(maxSpan * 4))));
-      (window as any).__laasFlyTo?.(center, zoom);
-      void loadViewportRef.current?.(bounds);
+      setFlyTarget({ center, zoom });
+
+      // Fire the fly-to animation immediately (smooth, ~2.5s).
+      (window as any).__laasFlyTo?.(center, zoom, 2.5);
+
+      // Load leads for this box in the background while the map animates.
+      void loadViewportRef.current?.(box);
     },
     [],
   );
 
   /**
-   * Select a country: fetch its bounds, fly the map there, load its pins.
+   * Select a country: fly the map there and load its pins in the background.
+   * Works even when there are no leads in that country yet.
    */
   const handleCountrySelect = useCallback(
     async (country: string) => {
       setSelectedCountry(country);
       setSelectedCity('All Cities');
-      setLocationBounds(null);
-      const res = await fetchLocationBounds(country, null);
-      if (res.error) {
-        setLeadsError(res.error);
-        return;
-      }
-      if (res.data) {
-        setLocationBounds(res.data);
-        await flyToLocation(res.data);
+      const c = findCountry(country);
+      if (c) {
+        setLocationBounds(countryBox(c));
+        await flyToLocation(countryBox(c));
       }
     },
     [flyToLocation],
   );
 
   /**
-   * Select a city: fetch its bounds, fly the map there, load its pins.
+   * Select a city: fly the map there and load its pins in the background.
+   * Works even when there are no leads in that city yet.
    */
   const handleCitySelect = useCallback(
     async (city: string) => {
       setSelectedCity(city);
-      const res = await fetchLocationBounds(
-        selectedCountry === 'All Countries' ? null : selectedCountry,
-        city,
-      );
-      if (res.error) {
-        setLeadsError(res.error);
-        return;
-      }
-      if (res.data) {
-        setLocationBounds(res.data);
-        await flyToLocation(res.data);
+      const cityObj = findCity(city, selectedCountry === 'All Countries' ? null : selectedCountry);
+      if (cityObj) {
+        setLocationBounds(cityBox(cityObj));
+        await flyToLocation(cityBox(cityObj));
       }
     },
     [selectedCountry, flyToLocation],
@@ -928,7 +911,6 @@ export const MapExplorer: React.FC<MapProps> = ({
             <select
               value={selectedCountry}
               onChange={(e) => handleCountrySelect(e.target.value)}
-              disabled={countriesLoading}
               className="field w-full appearance-none pr-10"
               style={{
                 backgroundImage:
@@ -945,17 +927,16 @@ export const MapExplorer: React.FC<MapProps> = ({
                 </option>
               ))}
             </select>
-            {countriesLoading && <span className="text-[10px] text-dim">Loading countries…</span>}
           </div>
           <div>
             <select
               value={selectedCity}
               onChange={(e) => handleCitySelect(e.target.value)}
-              disabled={citiesLoading || selectedCountry === 'All Countries'}
+              disabled={selectedCountry === 'All Countries'}
               className="field w-full appearance-none pr-10"
               style={{
                 backgroundImage:
-                  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239199a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3E/svg%3E\")",
+                  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239199a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3E/svg%3E\")",
                 backgroundRepeat: 'no-repeat',
                 backgroundPosition: 'right 0.9rem center',
                 backgroundSize: '16px 16px',
@@ -968,7 +949,6 @@ export const MapExplorer: React.FC<MapProps> = ({
                 </option>
               ))}
             </select>
-            {citiesLoading && <span className="text-[10px] text-dim">Loading cities…</span>}
           </div>
           {locationBounds && (
             <button
