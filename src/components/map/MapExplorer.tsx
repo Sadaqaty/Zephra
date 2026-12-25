@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  boxContains,
   countLeadsInBounds,
   countLeadsInPolygon,
   createTerritory,
@@ -36,6 +37,7 @@ import {
   fetchLeadsInBounds,
   fetchMapStats,
   fetchTerritories,
+  type GeoBox,
 } from '@/lib/api';
 import type { LeadCategory, MapLead, MapStats, Territory } from '@/lib/database';
 import { TerritoryPanel } from './TerritoryPanel';
@@ -56,6 +58,30 @@ interface MapProps {
 }
 
 const VOLUME_PRESETS = [100, 500, 1000, 5000];
+
+/**
+ * Pins are cached across pans, so a long roam could otherwise accumulate the
+ * whole table in the browser. Past this, anything outside the current view is
+ * dropped first — it isn't on screen anyway.
+ */
+const LEAD_CACHE_CAP = 30000;
+
+function unionBox(a: GeoBox | null, b: GeoBox): GeoBox {
+  if (!a) return b;
+  return {
+    south: Math.min(a.south, b.south),
+    west: Math.min(a.west, b.west),
+    north: Math.max(a.north, b.north),
+    east: Math.max(a.east, b.east),
+  };
+}
+
+function leadInBox(b: GeoBox, l: MapLead): boolean {
+  const lat = Number(l.latitude);
+  const lng = Number(l.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
+}
 
 function boundsToPolygon(b: { north: number; south: number; east: number; west: number }) {
   return {
@@ -109,10 +135,12 @@ function ClusterMarkers({
   leads,
   onSelectLead,
   drawMode,
+  selectedId,
 }: {
   leads: MapLead[];
   onSelectLead: (lead: MapLead) => void;
   drawMode: boolean;
+  selectedId: number | null;
 }) {
   const map = useMap();
   const [clusters, setClusters] = useState<any[]>([]);
@@ -154,7 +182,9 @@ function ClusterMarkers({
         const { cluster: isCluster, point_count: pointCount } = cluster.properties;
 
         if (isCluster) {
-          const size = Math.min(52, 30 + (pointCount / Math.max(leads.length, 1)) * 30);
+          // Sized from this cluster's own count only. Deriving it from the size
+          // of the whole loaded set made every badge resize as the viewport grew.
+          const size = Math.min(52, 30 + Math.min(1, pointCount / 300) * 22);
           const icon = L.divIcon({
             html: `<div class="laas-cluster" style="width:${size}px;height:${size}px;">${pointCount}</div>`,
             className: '',
@@ -193,25 +223,30 @@ function ClusterMarkers({
             eventHandlers={{ click: () => onSelectLead(lead) }}
             opacity={drawMode ? 0.45 : 1}
           >
-            <Popup>
-              <div className="min-w-[190px] font-sans">
-                <span className="badge badge-gold">
-                  {lead.standard_category || lead.main_category || 'Business'}
-                </span>
-                <h4 className="mt-1.5 text-[13px] font-bold text-ink">{lead.name}</h4>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-mute">
-                  {lead.rating && lead.rating !== 'N/A' && (
-                    <span className="font-semibold text-warn">★ {lead.rating}</span>
-                  )}
-                  {lead.reviews && lead.reviews !== 'N/A' && <span>({lead.reviews})</span>}
-                  {lead.city && <span>· {lead.city}</span>}
+            {/* Only the pin that was actually clicked ever opens a popup, so the
+                map doesn't build a hidden popup subtree for every pin in view —
+                that was the bulk of the re-render cost on each move. */}
+            {selectedId === lead.id && (
+              <Popup>
+                <div className="min-w-[190px] font-sans">
+                  <span className="badge badge-gold">
+                    {lead.standard_category || lead.main_category || 'Business'}
+                  </span>
+                  <h4 className="mt-1.5 text-[13px] font-bold text-ink">{lead.name}</h4>
+                  <div className="mt-1 flex items-center gap-2 text-[11px] text-mute">
+                    {lead.rating && lead.rating !== 'N/A' && (
+                      <span className="font-semibold text-warn">★ {lead.rating}</span>
+                    )}
+                    {lead.reviews && lead.reviews !== 'N/A' && <span>({lead.reviews})</span>}
+                    {lead.city && <span>· {lead.city}</span>}
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5 border-t border-line pt-2 text-[10px] text-mute">
+                    <Lock className="h-3 w-3 text-gold" />
+                    <span>Contact details unlock with an order</span>
+                  </div>
                 </div>
-                <div className="mt-2 flex items-center gap-1.5 border-t border-line pt-2 text-[10px] text-mute">
-                  <Lock className="h-3 w-3 text-gold" />
-                  <span>Contact details unlock with an order</span>
-                </div>
-              </div>
-            </Popup>
+              </Popup>
+            )}
           </Marker>
         );
       })}
@@ -404,11 +439,17 @@ export const MapExplorer: React.FC<MapProps> = ({
 
   const [selectedLead, setSelectedLead] = useState<MapLead | null>(null);
 
-  const boundsRef = useRef<{ north: number; south: number; east: number; west: number } | null>(
-    null,
-  );
+  const boundsRef = useRef<GeoBox | null>(null);
   const leadRequestRef = useRef(0);
   const countTimerRef = useRef<number | null>(null);
+  const viewCountTimerRef = useRef<number | null>(null);
+
+  // Pins already fetched, keyed by id. Panning never re-fetches or re-orders
+  // what is already on screen, which is what stops the pins reshuffling.
+  const leadsRef = useRef<Map<number, MapLead>>(new Map());
+  // Union of every box fully loaded for `loadedCategoryRef`.
+  const loadedBoxRef = useRef<GeoBox | null>(null);
+  const loadedCategoryRef = useRef<string | null>(null);
 
   /* ------------------------------ initial data --------------------------- */
   useEffect(() => {
@@ -442,32 +483,109 @@ export const MapExplorer: React.FC<MapProps> = ({
   }, [loadTerritories, refreshToken]);
 
   /* --------------------------- viewport loading -------------------------- */
-  const loadViewport = useCallback(
-    async (b: { north: number; south: number; east: number; west: number }) => {
-      boundsRef.current = b;
+
+  const applyCount = useCallback((n: number | null) => {
+    setAvailable(n);
+    if (n !== null && n > 0) {
+      setVolume((v) => Math.min(Math.max(v, 1), n));
+    }
+  }, []);
+
+  /**
+   * Every pin in the viewport, loaded once, then held stable.
+   *
+   * `fetchLeadsInBounds` now calls `get_leads_in_bounds_json`, which returns
+   * the entire box as a single JSON payload - PostgREST's 1000-row cap does not
+   * apply inside a json return. So one request = every pin in view: no tiling,
+   * no arbitrary subset, and *which* pins come back never changes as the map
+   * moves. That is what stops the missing-pins / pins-reshuffling symptom.
+   *
+   * `leadsRef` accumulates pins keyed by id and `loadedBoxRef` remembers the
+   * union of area we've fully loaded. When the user pans inside that area we
+   * just re-filter the cache - zero network requests, zero flicker, pins never
+   * refresh. Only when the viewport escapes the loaded box do we fire a single
+   * request for the new area and merge it in. Bounds are debounced so a quick
+   * flick doesn't launch a storm of requests.
+   */
+  const debounceRef = useRef<number | null>(null);
+
+  const runLoad = useCallback(
+    async (b: GeoBox) => {
       const requestId = ++leadRequestRef.current;
 
-      setLeadsLoading(true);
-      const [leadsRes, countRes] = await Promise.all([
-        fetchLeadsInBounds(b.south, b.west, b.north, b.east, category, 1500),
-        countLeadsInBounds(b.south, b.west, b.north, b.east, category),
-      ]);
-
-      if (requestId !== leadRequestRef.current) return; // stale response
-
-      setLeadsLoading(false);
-      if (leadsRes.error) {
-        setLeadsError(leadsRes.error);
-      } else {
+      // A category change invalidates the cache.
+      if (loadedCategoryRef.current !== category) {
+        leadsRef.current = new Map();
+        loadedBoxRef.current = null;
+        loadedCategoryRef.current = category;
+        setLeads([]);
         setLeadsError('');
-        setLeads(leadsRes.data ?? []);
       }
-      setAvailable(countRes);
-      if (countRes !== null && countRes > 0) {
-        setVolume((v) => Math.min(Math.max(v, 1), countRes));
+
+      // Already fully loaded? Just re-filter the cache - no network, no flicker.
+      if (loadedBoxRef.current && boxContains(loadedBoxRef.current, b)) {
+        const inView = Array.from(leadsRef.current.values()).filter((l) => leadInBox(b, l));
+        setLeads(inView);
+        return;
       }
+
+      const cold = leadsRef.current.size === 0;
+      if (cold) setLeadsLoading(true);
+
+      const res = await fetchLeadsInBounds(b.south, b.west, b.north, b.east, category);
+      if (requestId !== leadRequestRef.current) return; // superseded
+      if (cold) setLeadsLoading(false);
+
+      if (res.error) {
+        setLeadsError(res.error);
+        return;
+      }
+      setLeadsError('');
+
+      const rows = res.data ?? [];
+      for (const l of rows) leadsRef.current.set(l.id, l);
+
+      // Memory cap: drop pins outside the current view if we've accumulated too many.
+      if (leadsRef.current.size > LEAD_CACHE_CAP) {
+        for (const [id, l] of leadsRef.current) {
+          if (!leadInBox(b, l)) leadsRef.current.delete(id);
+        }
+        if (leadsRef.current.size > LEAD_CACHE_CAP) {
+          leadsRef.current.clear();
+          loadedBoxRef.current = null;
+        } else {
+          loadedBoxRef.current = b;
+        }
+      } else {
+        loadedBoxRef.current = loadedBoxRef.current
+          ? unionBox(loadedBoxRef.current, b)
+          : b;
+      }
+
+      const inView = Array.from(leadsRef.current.values()).filter((l) => leadInBox(b, l));
+      setLeads(inView);
+      applyCount(rows.length === 0 ? null : rows.length);
     },
-    [category],
+    [category, applyCount],
+  );
+
+  const loadViewport = useCallback(
+    (b: GeoBox) => {
+      boundsRef.current = b;
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      debounceRef.current = window.setTimeout(() => {
+        debounceRef.current = null;
+        void runLoad(b);
+      }, 150);
+    },
+    [runLoad],
+  );
+
+  useEffect(
+    () => () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    },
+    [],
   );
 
   const handleBounds = useCallback(
@@ -477,7 +595,6 @@ export const MapExplorer: React.FC<MapProps> = ({
     [loadViewport],
   );
 
-  /* ------------------------- draft fence live count ---------------------- */
   useEffect(() => {
     if (!drawMode || draft.length < 3) {
       setDraftCount(null);
@@ -731,7 +848,7 @@ export const MapExplorer: React.FC<MapProps> = ({
       </div>
       <button
         onClick={handleOrder}
-        disabled={!available || available === 0 || leadsLoading}
+        disabled={!available || available === 0}
         className="btn btn-primary btn-block"
       >
         <ShoppingBag className="h-4 w-4" />
@@ -801,7 +918,12 @@ export const MapExplorer: React.FC<MapProps> = ({
         <MapBoundsReporter onBounds={handleBounds} deps={[category]} />
 
         {!drawMode && (
-          <ClusterMarkers leads={leads} onSelectLead={setSelectedLead} drawMode={drawMode} />
+          <ClusterMarkers
+            leads={leads}
+            onSelectLead={setSelectedLead}
+            drawMode={drawMode}
+            selectedId={selectedLead?.id ?? null}
+          />
         )}
 
         <TerritoryLayer territories={territories} />
@@ -814,8 +936,9 @@ export const MapExplorer: React.FC<MapProps> = ({
         {!drawMode && <MapTools onRecenter={recenter} />}
       </MapContainer>
 
-      {/* Loading indicator */}
-      {leadsLoading && (
+      {/* Only shown when the map is genuinely empty — background loads fill in
+          silently so panning never flashes a spinner over the pins. */}
+      {leadsLoading && leads.length === 0 && !leadsError && (
         <div className="pointer-events-none absolute left-1/2 top-3 z-[400] flex -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-surface/95 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-lift backdrop-blur">
           <Spinner className="h-3.5 w-3.5" />
           Loading leads…

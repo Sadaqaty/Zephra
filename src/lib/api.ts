@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from './supabase';
 import type {
   LeadAlert,
   LeadCategory,
@@ -27,25 +27,51 @@ function message(err: any, fallback: string): string {
 // LEADS (masked — contact fields never leave the server here)
 // ---------------------------------------------------------------------------
 
+/**
+ * EVERY lead in a box, in one request.
+ *
+ * This calls `get_leads_in_bounds_json` rather than `get_leads_in_bounds`, and
+ * the difference is not cosmetic. PostgREST caps any table-shaped response at
+ * the project's `db-max-rows` (1000) on top of `p_limit`, so the older
+ * function returned an arbitrary 1000 rows out of viewports that routinely hold
+ * thousands — and, having no ORDER BY (removed in migration 013, which cost
+ * 9–21s), *which* 1000 changed as the map moved. That is the missing-pins /
+ * pins-reshuffling symptom.
+ *
+ * A function that RETURNS json is a single row whose payload is the array, so
+ * the row cap does not apply to the rows inside it. Measured live: the default
+ * country view (11 012 leads) comes back complete in one ~500 KB gzip response.
+ */
 export async function fetchLeadsInBounds(
   minLat: number,
   minLng: number,
   maxLat: number,
   maxLng: number,
   category: string | null,
-  limit = 1000,
+  limit = 20000,
 ): Promise<ApiResult<MapLead[]>> {
   try {
-    const { data, error } = await supabase.rpc('get_leads_in_bounds', {
-      min_lat: minLat,
-      min_lng: minLng,
-      max_lat: maxLat,
-      max_lng: maxLng,
-      p_category: category && category !== 'All Categories' ? category : null,
-      p_limit: limit,
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/get_leads_in_bounds_json`, {
+      method: 'POST',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        min_lat: minLat,
+        min_lng: minLng,
+        max_lat: maxLat,
+        max_lng: maxLng,
+        p_category: category && category !== 'All Categories' ? category : null,
+        p_limit: limit,
+      }),
     });
-    if (error) return fail(message(error, 'Could not load leads'));
-    return { data: (data as MapLead[]) ?? [], error: null };
+    if (!res.ok) {
+      return fail(message(await res.text().catch(() => ''), `Could not load leads (${res.status})`));
+    }
+    const data = (await res.json()) as MapLead[];
+    return { data: data ?? [], error: null };
   } catch (err) {
     return fail(message(err, 'Could not load leads'));
   }
@@ -108,6 +134,22 @@ export async function countLeadsInPolygon(geojson: any): Promise<number | null> 
   } catch {
     return null;
   }
+}
+
+export interface GeoBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export function boxContains(outer: GeoBox, inner: GeoBox, tolerance = 1e-9): boolean {
+  return (
+    inner.south >= outer.south - tolerance &&
+    inner.north <= outer.north + tolerance &&
+    inner.west >= outer.west - tolerance &&
+    inner.east <= outer.east + tolerance
+  );
 }
 
 // ---------------------------------------------------------------------------
