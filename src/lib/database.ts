@@ -113,6 +113,8 @@ export interface Territory {
   area_sq_km: number | null;
   is_active: boolean;
   notify_email: boolean;
+  notify_threshold: number | null;
+  notified_count: number;
   pending_alerts: number;
   total_alerts: number;
   created_at: string;

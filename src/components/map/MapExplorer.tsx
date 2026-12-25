@@ -437,6 +437,7 @@ export const MapExplorer: React.FC<MapProps> = ({
   const [savingFence, setSavingFence] = useState(false);
   const [fenceName, setFenceName] = useState('');
   const [fenceCategory, setFenceCategory] = useState('All Categories');
+  const [fenceNotifyThreshold, setFenceNotifyThreshold] = useState<number | null>(50);
   const [fenceError, setFenceError] = useState('');
 
   const [territories, setTerritories] = useState<Territory[]>([]);
@@ -773,6 +774,9 @@ export const MapExplorer: React.FC<MapProps> = ({
     setFenceReady(false);
     setDraft([]);
     setDraftCount(null);
+    setFenceName('');
+    setFenceCategory('All Categories');
+    setFenceNotifyThreshold(50);
     setFenceError('');
     if (isMobile) setSnap('peek');
   };
@@ -811,6 +815,7 @@ export const MapExplorer: React.FC<MapProps> = ({
       name: fenceName.trim(),
       category_filter: fenceCategory,
       geojson,
+      notify_threshold: fenceNotifyThreshold,
     });
 
     setSavingFence(false);
@@ -822,6 +827,8 @@ export const MapExplorer: React.FC<MapProps> = ({
     setFenceName('');
     setDraft([]);
     setDraftCount(null);
+    setFenceCategory('All Categories');
+    setFenceNotifyThreshold(50);
     setFenceReady(false);
     setDrawMode(false);
     await loadTerritories();
@@ -1320,7 +1327,31 @@ export const MapExplorer: React.FC<MapProps> = ({
               ))}
             </select>
             <p className="mt-1.5 text-[11px] leading-relaxed text-dim">
-              We email you when a new lead lands inside this shape{fenceCategory !== 'All Categories' && ` in ${fenceCategory}`}.
+              We email you when new businesses matching this category land inside your fence.
+            </p>
+          </div>
+
+          <div>
+            <label className="label" htmlFor="fence-threshold">
+              Notify when
+            </label>
+            <select
+              id="fence-threshold"
+              value={String(fenceNotifyThreshold ?? 'off')}
+              onChange={(e) => {
+                const v = e.target.value;
+                setFenceNotifyThreshold(v === 'off' ? null : Number(v));
+              }}
+              className="field"
+            >
+              <option value="off">Off — no email alerts</option>
+              <option value="25">Every 25 new businesses</option>
+              <option value="50">Every 50 new businesses</option>
+              <option value="100">Every 100 new businesses</option>
+              <option value="1000">Every 1,000 new businesses</option>
+            </select>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-dim">
+              We batch alerts and email you only when the fence reaches this many new matches.
             </p>
           </div>
 

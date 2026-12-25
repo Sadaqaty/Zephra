@@ -123,7 +123,8 @@ export const TerritoryPanel: React.FC<TerritoryPanelProps> = ({
           <div>
             <h2 className="text-sm font-bold text-ink">Digital fences</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-mute">
-              Draw an area on the map — we email you the moment a new lead lands inside it.
+              Draw an area on the map — we batch alert emails and notify you when your fence
+              reaches its match threshold.
             </p>
           </div>
           <button
@@ -196,6 +197,14 @@ export const TerritoryPanel: React.FC<TerritoryPanelProps> = ({
                         </span>
                       </>
                     )}
+                    {t.notify_threshold && (
+                      <>
+                        {' · '}
+                        <span className="font-semibold text-gold">
+                          Alert every {t.notify_threshold.toLocaleString()}
+                        </span>
+                      </>
+                    )}
                   </p>
                 </button>
 
@@ -250,7 +259,11 @@ export const TerritoryPanel: React.FC<TerritoryPanelProps> = ({
                   )}
                 >
                   {t.notify_email ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
-                  {t.notify_email ? 'Email on' : 'Email off'}
+                  {t.notify_email
+                    ? t.notify_threshold
+                      ? `Email (${t.notify_threshold.toLocaleString()})`
+                      : 'Email off'
+                    : 'Email off'}
                 </button>
               </div>
             </li>

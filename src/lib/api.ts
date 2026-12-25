@@ -477,6 +477,7 @@ export async function createTerritory(input: {
   description?: string;
   category_filter?: string | null;
   geojson: any;
+  notify_threshold?: number | null;
 }): Promise<ApiResult<Territory>> {
   try {
     const { data, error } = await supabase
@@ -489,6 +490,8 @@ export async function createTerritory(input: {
             ? input.category_filter
             : null,
         geojson: input.geojson,
+        notify_email: true,
+        notify_threshold: input.notify_threshold ?? null,
       })
       .select()
       .single();
@@ -518,7 +521,12 @@ function mapTerritoryError(error: any): string {
 
 export async function updateTerritory(
   id: string,
-  patch: Partial<Pick<Territory, 'name' | 'description' | 'is_active' | 'notify_email' | 'category_filter'>>,
+  patch: Partial<
+    Pick<
+      Territory,
+      'name' | 'description' | 'is_active' | 'notify_email' | 'category_filter' | 'notify_threshold'
+    >
+  >,
 ): Promise<ApiResult<Territory>> {
   try {
     const { data, error } = await supabase
