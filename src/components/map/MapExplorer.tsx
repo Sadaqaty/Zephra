@@ -37,7 +37,12 @@ import {
   fetchLeadsInBounds,
   fetchMapStats,
   fetchTerritories,
+  loadPinsCache,
+  PINS_CACHE_VERSION,
+  savePinsCache,
+  trimCacheToCap,
   type GeoBox,
+  type PinsCachePayload,
 } from '@/lib/api';
 import type { LeadCategory, MapLead, MapStats, Territory } from '@/lib/database';
 import { TerritoryPanel } from './TerritoryPanel';
@@ -443,6 +448,7 @@ export const MapExplorer: React.FC<MapProps> = ({
   const leadRequestRef = useRef(0);
   const countTimerRef = useRef<number | null>(null);
   const viewCountTimerRef = useRef<number | null>(null);
+  const pinsCacheTimerRef = useRef<number | null>(null);
 
   // Pins already fetched, keyed by id. Panning never re-fetches or re-orders
   // what is already on screen, which is what stops the pins reshuffling.
@@ -454,6 +460,21 @@ export const MapExplorer: React.FC<MapProps> = ({
   /* ------------------------------ initial data --------------------------- */
   useEffect(() => {
     let alive = true;
+
+    // Hydrate pins from localStorage synchronously so returning users see them
+    // instantly — before any bounds event can trigger a network fetch.
+    const cached = loadPinsCache();
+    if (cached && cached.category === category) {
+      for (const l of cached.pins) leadsRef.current.set(l.id, l);
+      loadedBoxRef.current = cached.loadedBox;
+      loadedCategoryRef.current = cached.category;
+      const inView = cached.pins.filter((l) => {
+        const b = boundsRef.current;
+        return !b || leadInBox(b, l);
+      });
+      setLeads(inView.length ? inView : cached.pins.slice(0, 500));
+    }
+
     (async () => {
       const [cats, st] = await Promise.all([fetchLeadCategories(), fetchMapStats()]);
       if (!alive) return;
@@ -463,6 +484,7 @@ export const MapExplorer: React.FC<MapProps> = ({
     })();
     return () => {
       alive = false;
+      if (pinsCacheTimerRef.current) window.clearTimeout(pinsCacheTimerRef.current);
     };
   }, []);
 
@@ -565,6 +587,21 @@ export const MapExplorer: React.FC<MapProps> = ({
       const inView = Array.from(leadsRef.current.values()).filter((l) => leadInBox(b, l));
       setLeads(inView);
       applyCount(rows.length === 0 ? null : rows.length);
+
+      // Persist cache in the background so returning users see their pins
+      // instantly without any loading. Debounced so a long roam doesn't hammer
+      // localStorage on every pan.
+      if (pinsCacheTimerRef.current) window.clearTimeout(pinsCacheTimerRef.current);
+      pinsCacheTimerRef.current = window.setTimeout(() => {
+        pinsCacheTimerRef.current = null;
+        const payload: PinsCachePayload = {
+          version: PINS_CACHE_VERSION,
+          pins: Array.from(trimCacheToCap(leadsRef.current).values()),
+          loadedBox: loadedBoxRef.current,
+          category: loadedCategoryRef.current,
+        };
+        savePinsCache(payload);
+      }, 1000);
     },
     [category, applyCount],
   );

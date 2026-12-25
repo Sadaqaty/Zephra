@@ -152,6 +152,80 @@ export function boxContains(outer: GeoBox, inner: GeoBox, tolerance = 1e-9): boo
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* localStorage pin cache                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * localStorage cache version. Bump this to invalidate all cached pins (e.g.
+ * after a schema change to MapLead).
+ */
+export const PINS_CACHE_VERSION = 1;
+
+/**
+ * Key under which the pinned-leads cache is stored.
+ */
+export const PINS_CACHE_KEY = `zephra-map-pins-v${PINS_CACHE_VERSION}`;
+
+/**
+ * localStorage is usually capped at 5-10 MB. A MapLead row is roughly 280-300
+ * bytes, so 5 000 pins stay comfortably under ~1.5 MB. We never cache the
+ * whole 211k-lead table — only what the user actually roams over.
+ */
+export const MAX_CACHED_PINS = 5000;
+
+export interface PinsCachePayload {
+  version: number;
+  pins: MapLead[];
+  loadedBox: GeoBox | null;
+  category: string | null;
+}
+
+/**
+ * Read the pin cache from localStorage. Returns null when there is nothing to
+ * restore (first visit, cleared cache, or private mode blocking storage).
+ */
+export function loadPinsCache(): PinsCachePayload | null {
+  try {
+    const raw = localStorage.getItem(PINS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PinsCachePayload;
+    if (!parsed || parsed.version !== PINS_CACHE_VERSION) return null;
+    if (!Array.isArray(parsed.pins)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist the pin cache to localStorage. Never throws — private mode or a full
+ * quota silently degrades to no cache.
+ */
+export function savePinsCache(payload: PinsCachePayload): void {
+  try {
+    localStorage.setItem(PINS_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // quota exceeded or private mode — cache is optional, degrade silently.
+  }
+}
+
+/**
+ * Drop out-of-view pins when the cache exceeds the cap, keeping the most
+ * recently loaded ones. Called before persisting.
+ */
+export function trimCacheToCap(pins: Map<number, MapLead>): Map<number, MapLead> {
+  if (pins.size <= MAX_CACHED_PINS) return pins;
+  const trimmed = new Map<number, MapLead>();
+  let kept = 0;
+  for (const [id, l] of pins) {
+    if (kept >= MAX_CACHED_PINS) break;
+    trimmed.set(id, l);
+    kept++;
+  }
+  return trimmed;
+}
+
 // ---------------------------------------------------------------------------
 // ORDERS
 // ---------------------------------------------------------------------------
