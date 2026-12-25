@@ -67,11 +67,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const pricePkr = priceFor(input.leadCount, tiers);
   const priceUsd = Math.round((pricePkr / USD_RATE) * 100) / 100;
-  const tierLabel =
+  const matchedTier =
     tiers.find(
       (t) =>
         input.leadCount >= t.min_leads && (t.max_leads == null || input.leadCount <= t.max_leads),
-    )?.label ?? 'Standard';
+    ) ?? tiers[tiers.length - 1];
+  const tierLabel = matchedTier?.label ?? 'Standard';
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();

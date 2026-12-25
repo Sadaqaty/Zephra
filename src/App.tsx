@@ -6,8 +6,10 @@ import { MapExplorer } from './components/map/MapExplorer';
 import { PurchasedLeadsDashboard } from './components/dashboard/PurchasedLeadsDashboard';
 import { CheckoutModal, type CheckoutInput } from './components/checkout/CheckoutModal';
 import { AuthModal } from './components/auth/AuthModal';
+import { ResetPage } from './components/auth/ResetPage';
 import { AuthProvider, useAuth } from './lib/auth';
 import { LegalPage, type LegalDoc } from './components/legal/LegalPage';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
 /** View ↔ address bar. Keeps deep links and back/forward working. */
 const PATHS: Record<Tab, string> = {
@@ -15,6 +17,9 @@ const PATHS: Record<Tab, string> = {
   explorer: '/explorer',
   dashboard: '/vault',
 };
+
+/** Standalone auth pages (rendered chrome-free, outside the tab system). */
+const AUTH_PATHS: string[] = ['/reset-password'];
 
 function tabFromPath(pathname: string): Tab {
   if (pathname.startsWith('/explorer')) return 'explorer';
@@ -36,6 +41,10 @@ function documentFromPath(pathname: string): LegalDoc | null {
   ) ?? null;
 }
 
+function isAuthPath(pathname: string): boolean {
+  return AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
 function AppShell() {
   const { user, loading, signOut } = useAuth();
 
@@ -49,6 +58,9 @@ function AppShell() {
   const [doc, setDoc] = useState<LegalDoc | null>(() =>
     documentFromPath(window.location.pathname),
   );
+  const [authPage, setAuthPage] = useState<boolean>(() =>
+    isAuthPath(window.location.pathname),
+  );
 
   // Resolve the initial session before rendering gated views.
   const [booted, setBooted] = useState(false);
@@ -61,6 +73,7 @@ function AppShell() {
     const onPopState = () => {
       setDoc(documentFromPath(window.location.pathname));
       setTab(tabFromPath(window.location.pathname));
+      setAuthPage(isAuthPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -70,8 +83,11 @@ function AppShell() {
   useEffect(() => {
     const hash = window.location.hash || '';
     if (hash.includes('type=recovery') && hash.includes('access_token')) {
-      setAuthMode('signin');
-      setAuthOpen(true);
+      // Navigate to the standalone reset page, preserving the recovery token hash.
+      // If already on /reset-password, let ResetPage handle the hash directly.
+      if (window.location.pathname !== '/reset-password') {
+        window.location.href = `${window.location.origin}/reset-password${hash}`;
+      }
     }
   }, []);
 
@@ -94,8 +110,8 @@ function AppShell() {
    * session — send them home and raise the sign-in sheet.
    */
   useEffect(() => {
-    // A document route is outside the tab system — never bounce off it.
-    if (!booted || doc) return;
+    // A document route or auth page is outside the tab system — never bounce off it.
+    if (!booted || doc || authPage) return;
     if (user && tab === 'landing') {
       setTab('explorer');
       window.history.replaceState({}, '', PATHS.explorer);
@@ -104,18 +120,18 @@ function AppShell() {
       window.history.replaceState({}, '', PATHS.landing);
       openAuth('signin');
     }
-  }, [booted, user, tab, doc, openAuth]);
+  }, [booted, user, tab, doc, authPage, openAuth]);
 
   // Keep the address bar in step with the view for every other transition
   // (sign-in, sign-out, order complete) that changes the tab directly.
   useEffect(() => {
-    // …but a document route owns its own URL, so leave it alone.
-    if (!booted || doc) return;
+    // …but a document route or auth page owns its own URL, so leave it alone.
+    if (!booted || doc || authPage) return;
     const path = PATHS[tab];
     if (window.location.pathname !== path) {
       window.history.replaceState({}, '', path);
     }
-  }, [booted, tab, doc]);
+  }, [booted, tab, doc, authPage]);
 
   const navigate = useCallback(
     (next: Tab) => {
@@ -172,14 +188,17 @@ function AppShell() {
       />
 
       <main className="flex flex-1 flex-col app-main">
-        {!booted ? (
-          <div className="flex flex-1 items-center justify-center gap-3 text-sm text-mute">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-gold border-t-transparent" />
-            Restoring session…
-          </div>
-        ) : doc ? (
-          <LegalPage doc={doc} />
-        ) : tab === 'landing' ? (
+        <ErrorBoundary>
+          {!booted ? (
+            <div className="flex flex-1 items-center justify-center gap-3 text-sm text-mute">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+              Restoring session…
+            </div>
+          ) : authPage ? (
+            <ResetPage />
+          ) : doc ? (
+            <LegalPage doc={doc} />
+          ) : tab === 'landing' ? (
           <LandingPage
             onOpenExplorer={() => navigate('explorer')}
             onOpenAuth={() => openAuth('signin')}
@@ -197,6 +216,7 @@ function AppShell() {
             refreshToken={refreshToken}
           />
         )}
+        </ErrorBoundary>
       </main>
 
       <BottomNav
