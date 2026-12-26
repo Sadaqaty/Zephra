@@ -91,21 +91,8 @@ jobs:
             test -f public/zephra.ico && echo "✓ Windows ICO created"
           fi
 
-          # macOS .icns from PNG
-          if [ -f public/icon-512.png ]; then
-            rm -rf zephra.iconset && mkdir -p zephra.iconset
-            sips -z 16 16     public/icon-512.png --out zephra.iconset/icon_16x16.png 2>/dev/null || true
-            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_16x16@2x.png 2>/dev/null || true
-            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_32x32.png 2>/dev/null || true
-            sips -z 64 64     public/icon-512.png --out zephra.iconset/icon_32x32@2x.png 2>/dev/null || true
-            sips -z 128 128   public/icon-512.png --out zephra.iconset/icon_128x128.png 2>/dev/null || true
-            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_128x128@2x.png 2>/dev/null || true
-            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_256x256.png 2>/dev/null || true
-            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_256x256@2x.png 2>/dev/null || true
-            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_512x512.png 2>/dev/null || true
-            iconutil -c icns zephra.iconset -o public/zephra.icns 2>/dev/null || true
-            test -f public/zephra.icns && echo "✓ macOS ICNS created"
-          fi
+          # Pake can use the PNG directly for macOS packaging on Linux.
+          test -f public/icon-512.png
 
       - name: Create Pake Config
         run: |
@@ -155,7 +142,7 @@ jobs:
                 },
               },
               macos: {
-                icon: 'public/zephra.icns',
+                icon: 'public/icon-512.png',
                 bundleIdentifier: 'co.fixarestudio.zephra',
                 appCategory: 'public.app-category.business',
                 dmg: {
@@ -196,7 +183,7 @@ jobs:
         id: pake_build
         run: |
           echo "🔨 Building desktop apps with Pake..."
-          pake build --platform all --output release/desktop 2>&1 || true
+          pake build --platform all --output release/desktop
 
           echo "📦 Build output tree:"
           find release -type f 2>/dev/null | sort || echo "(no files found)"
