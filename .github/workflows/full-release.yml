@@ -212,9 +212,23 @@ jobs:
     name: Build Desktop Apps (Pake)
     needs: version
     if: ${{ github.event.inputs.build_desktop != 'false' }}
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ needs.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            targets: deb,appimage
+            icon: public/favicon.svg
+          - platform: windows
+            os: windows-latest
+            targets: x64
+            icon: public/favicon.ico
+          - platform: macos
+            os: macos-latest
+            targets: dmg
+            icon: public/favicon.svg
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -224,6 +238,9 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install Dependencies
         run: npm ci
@@ -235,9 +252,11 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Verify Build Output
+        shell: bash
         run: test -f dist/index.html && echo "✓ dist/index.html exists"
 
       - name: Install Linux Desktop Build Dependencies
+        if: ${{ matrix.platform == 'linux' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
@@ -256,51 +275,51 @@ jobs:
       - name: Install Pake CLI
         run: npm install -g pake-cli@3.23.0
 
-      - name: Convert Desktop Icons
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick librsvg2-bin
-
-          # Windows .ico
-          if [ -f public/favicon.svg ]; then
-            convert public/favicon.svg -background none \
-              -define icon:auto-resize=16,32,48,64,128,256 \
-              public/zephra.ico 2>/dev/null || \
-              convert public/icon-512.png -background none \
-                -define icon:auto-resize=16,32,48,64,128,256 \
-                public/zephra.ico
-            test -f public/zephra.ico && echo "✓ Windows ICO created"
-          fi
-
-          # Pake can use the PNG directly for macOS packaging on Linux.
-          test -f public/icon-512.png
-
-      - name: Build Desktop App (Linux)
+      - name: Build Desktop App
+        shell: bash
         run: |
           mkdir -p release/desktop
-          echo "🔨 Building the Linux desktop app with Pake..."
+          cd release/desktop
+          echo "Building the ${{ matrix.platform }} desktop app with Pake..."
           pake "${APP_URL}" \
             --name "${APP_NAME}" \
             --identifier "co.fixarestudio.zephra" \
-            --icon "public/icon-512.png" \
+            --icon "${GITHUB_WORKSPACE}/${{ matrix.icon }}" \
+            --targets "${{ matrix.targets }}" \
             --width 1200 \
             --height 800 \
             --min-width 800 \
             --min-height 600 \
             --user-agent "Mozilla/5.0 (Desktop) Zephra/${{ needs.version.outputs.version }}" \
             --app-version "${{ needs.version.outputs.version }}" \
-            --download-dir "$(pwd)/release/desktop" \
+            --keep-binary \
             --json
 
-          echo "📦 Build output:"
-          find release -type f 2>/dev/null | sort || echo "(no files found)"
-          cp -f zephra.deb zephra.AppImage release/desktop/ 2>/dev/null || true
-          find release/desktop -type f -exec ls -lh {} \;
+          find . -maxdepth 1 -type f -print
+          case "${{ matrix.platform }}" in
+            linux)
+              mv zephra-binary Zephra-linux-x64
+              find . -maxdepth 1 -iname '*.deb' -print -quit | grep -q .
+              find . -maxdepth 1 -iname '*.appimage' -print -quit | grep -q .
+              test -f Zephra-linux-x64
+              ;;
+            windows)
+              mv Zephra.exe Zephra-windows-x64.exe
+              find . -maxdepth 1 -iname '*.msi' -print -quit | grep -q .
+              test -f Zephra-windows-x64.exe
+              ;;
+            macos)
+              mv Zephra-binary Zephra-macos-binary
+              find . -maxdepth 1 -iname '*.dmg' -print -quit | grep -q .
+              test -f Zephra-macos-binary
+              ;;
+          esac
 
       - name: Upload Desktop Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-apps-${{ needs.version.outputs.version }}
-          path: release/
+          name: desktop-apps-${{ needs.version.outputs.version }}-${{ matrix.platform }}
+          path: release/desktop/*
           retention-days: 7
 
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -324,8 +343,9 @@ jobs:
       - name: Download Desktop Apps
         uses: actions/download-artifact@v4
         with:
-          name: desktop-apps-${{ needs.version.outputs.version }}
+          pattern: desktop-apps-${{ needs.version.outputs.version }}-*
           path: release/assets/desktop/
+          merge-multiple: true
 
       - name: Create Release Asset List
         id: asset_list
@@ -352,17 +372,13 @@ jobs:
             - Built via Xcode — Install via Xcode or TestFlight
 
             ## 🪟 Windows
-            - `Zephra-Setup-x64.exe` — Full installer
-            - `Zephra-Portable.exe` — Portable (no install)
+            - Windows Installer package (`.msi`) and standalone executable (`.exe`)
 
             ## 🍎 macOS
-            - `Zephra.dmg` — Disk image installer
-            - `Zephra.app` — Standalone app bundle
+            - macOS disk image installer (`.dmg`) and standalone binary
 
             ## 🐧 Linux
-            - `Zephra.AppImage` — Universal (chmod +x to run)
-            - `Zephra.deb` — Debian/Ubuntu package
-            - `Zephra` — Portable binary
+            - AppImage, Debian package (`.deb`), and standalone binary
 
             ## 🗺️ Features
             - 211,000+ verified business leads on interactive map

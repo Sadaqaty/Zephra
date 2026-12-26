@@ -26,11 +26,56 @@ env:
   AUTHOR: Fixare Studio
 
 jobs:
-  build-and-release:
-    name: Build & Release Desktop Apps
+  version:
+    name: Determine Version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Determine Version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "v0.0.0")
+            LATEST_TAG="${LATEST_TAG#v}"
+            if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "0.0.0" ]; then
+              VERSION="1.0.0"
+            else
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_TAG"
+              VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building desktop release $VERSION"
+
+  desktop-build:
+    name: Build Desktop (${{ matrix.platform }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            targets: deb,appimage
+            icon: public/favicon.svg
+          - platform: windows
+            os: windows-latest
+            targets: x64
+            icon: public/favicon.ico
+          - platform: macos
+            os: macos-latest
+            targets: dmg
+            icon: public/favicon.svg
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -41,26 +86,8 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Determine Version
-        id: version
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-            echo "Using provided version: ${{ github.event.inputs.version }}"
-          else
-            # Auto-increment from latest release tag
-            LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "v0.0.0")
-            LATEST_TAG="${LATEST_TAG#v}"
-            if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "0.0.0" ]; then
-              NEW_VERSION="1.0.0"
-            else
-              IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_TAG"
-              PATCH=$((PATCH + 1))
-              NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-            fi
-            echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
-            echo "Auto-incremented version: $NEW_VERSION (from $LATEST_TAG)"
-          fi
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install Dependencies
         run: npm ci
@@ -72,11 +99,11 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Verify Build Output
-        run: |
-          ls -la dist/
-          test -f dist/index.html && echo "✓ dist/index.html exists"
+        shell: bash
+        run: test -f dist/index.html
 
       - name: Install Linux Desktop Build Dependencies
+        if: ${{ matrix.platform == 'linux' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
@@ -95,138 +122,95 @@ jobs:
       - name: Install Pake CLI
         run: npm install -g pake-cli@3.23.0
 
-      - name: Convert Desktop Icons
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick librsvg2-bin
-
-          # Windows .ico from favicon
-          if [ -f public/favicon.svg ]; then
-            convert public/favicon.svg -background none \
-              -define icon:auto-resize=16,32,48,64,128,256 \
-              public/zephra.ico 2>/dev/null || \
-              convert public/icon-512.png -background none \
-                -define icon:auto-resize=16,32,48,64,128,256 \
-                public/zephra.ico
-            test -f public/zephra.ico && echo "✓ Windows ICO created"
-          fi
-
-          # Pake can use the PNG directly for macOS packaging on Linux.
-          test -f public/icon-512.png
-
-      - name: Build Desktop App (Linux)
-        id: pake_build
+      - name: Build Desktop App
+        shell: bash
         run: |
           mkdir -p release/desktop
-          echo "🔨 Building the Linux desktop app with Pake..."
+          cd release/desktop
           pake "${APP_URL}" \
             --name "${APP_NAME}" \
             --identifier "co.fixarestudio.zephra" \
-            --icon "public/icon-512.png" \
+            --icon "${GITHUB_WORKSPACE}/${{ matrix.icon }}" \
+            --targets "${{ matrix.targets }}" \
             --width 1200 \
             --height 800 \
             --min-width 800 \
             --min-height 600 \
-            --user-agent "Mozilla/5.0 (Desktop) Zephra/${{ steps.version.outputs.version }}" \
-            --app-version "${{ steps.version.outputs.version }}" \
-            --download-dir "$(pwd)/release/desktop" \
+            --user-agent "Mozilla/5.0 (Desktop) Zephra/${{ needs.version.outputs.version }}" \
+            --app-version "${{ needs.version.outputs.version }}" \
+            --keep-binary \
             --json
 
-          echo "📦 Build output tree:"
-          find release -type f 2>/dev/null | sort || echo "(no files found)"
-          ls -la release/desktop/ 2>/dev/null || true
-          cp -f zephra.deb zephra.AppImage release/desktop/ 2>/dev/null || true
-          find release/desktop -type f -exec ls -lh {} \;
+          case "${{ matrix.platform }}" in
+            linux)
+              mv zephra-binary Zephra-linux-x64
+              find . -maxdepth 1 -iname '*.deb' -print -quit | grep -q .
+              find . -maxdepth 1 -iname '*.appimage' -print -quit | grep -q .
+              test -f Zephra-linux-x64
+              ;;
+            windows)
+              mv Zephra.exe Zephra-windows-x64.exe
+              find . -maxdepth 1 -iname '*.msi' -print -quit | grep -q .
+              test -f Zephra-windows-x64.exe
+              ;;
+            macos)
+              mv Zephra-binary Zephra-macos-binary
+              find . -maxdepth 1 -iname '*.dmg' -print -quit | grep -q .
+              test -f Zephra-macos-binary
+              ;;
+          esac
+          find . -maxdepth 1 -type f -print
+
+      - name: Upload Desktop Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-apps-${{ needs.version.outputs.version }}-${{ matrix.platform }}
+          path: release/desktop/*
+          retention-days: 7
+
+  release:
+    name: Publish Desktop Release
+    needs: [version, desktop-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Desktop Apps
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-apps-${{ needs.version.outputs.version }}-*
+          path: release/assets
+          merge-multiple: true
 
       - name: Prepare Release Assets
-        id: prepare_assets
         run: |
-          mkdir -p release/assets
-
-          # Collect all built artifacts from any location
-          find release -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.appimage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.tar.gz" -o -name "*.zip" -o -name "Zephra" \) \
-            -exec cp {} release/assets/ \; 2>/dev/null || true
-
-          # If pake put things elsewhere, flatten them
-          find release -type f -name "*Zephra*" -exec cp {} release/assets/ \; 2>/dev/null || true
-
-          echo "📋 Desktop artifacts to release:"
-          find release/assets -type f -exec ls -lh {} \; 2>/dev/null || echo "(no artifacts yet)"
-
-          # Create checksums
-          if [ -f release/assets/* ]; then
-            (cd release/assets && sha256sum * > checksums.txt 2>/dev/null) || true
-            test -f release/assets/checksums.txt && echo "✓ Checksums created"
-          fi
+          find release/assets -maxdepth 1 -type f -print
+          test -n "$(find release/assets -maxdepth 1 -type f -print -quit)"
+          (cd release/assets && sha256sum * > checksums.txt)
 
       - name: Create GitHub Release with Assets
-        id: create_release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: Zephra v${{ steps.version.outputs.version }}
+          tag_name: v${{ needs.version.outputs.version }}
+          name: Zephra v${{ needs.version.outputs.version }}
           body: |
-            # Zephra v${{ steps.version.outputs.version }}
+            # Zephra v${{ needs.version.outputs.version }}
 
-            ${{ github.event.inputs.notes || 'See https://zephra.fixarestudio.com/ for details.' }}
+            ${{ inputs.notes || 'See https://zephra.fixarestudio.com/ for details.' }}
 
-            ## 📦 Desktop Apps (Pake)
+            ## Desktop Downloads
+            - **Windows:** `.msi` installer and standalone `.exe`
+            - **macOS:** `.dmg` installer and standalone binary
+            - **Linux:** `.AppImage`, `.deb`, and standalone binary
 
-            ### Windows
-            - `Zephra-Setup-x64.exe` — Full installer with Start menu + desktop shortcuts
-            - `Zephra-Portable.exe` — Portable, no installation required
-
-            ### macOS
-            - `Zephra.dmg` — Disk image installer (drag to Applications)
-            - `Zephra.app` — Standalone app bundle
-
-            ### Linux
-            - `Zephra.AppImage` — Universal Linux package (chmod +x to run)
-            - `Zephra.deb` — Debian/Ubuntu package (dpkg -i to install)
-            - `Zephra` — Portable binary
-
-            ## 📱 Mobile Apps
-            - **Android**: Built separately via Android CI workflow
-            - **iOS**: Built separately via iOS CI workflow
-
-            ## 🚀 Installation
-
-            #### Windows
-            1. Download `Zephra-Setup-x64.exe` or `Zephra-Portable.exe`
-            2. Run the installer and follow the wizard
-            3. Launch Zephra from Start menu or desktop
-
-            #### macOS
-            1. Download `Zephra.dmg`
-            2. Open DMG, drag Zephra.app to Applications
-            3. Launch from Launchpad or Spotlight
-
-            #### Linux
-            - **AppImage**: `chmod +x Zephra.AppImage && ./Zephra.AppImage`
-            - **Debian**: `sudo dpkg -i Zephra.deb`
-            - **Portable**: `chmod +x Zephra && ./Zephra`
-
-            ## 🗺️ Features
-            - Interactive map of 211,000+ verified business leads
-            - Draw digital territory fences around your service area
-            - Email alerts when new leads land inside your fence (batch: 25/50/100/1000)
-            - Secure checkout via Safepay
-            - Google Sign-In integration
-            - Works offline for previously loaded areas
+            See the attached checksums file to verify downloads.
           draft: false
           prerelease: false
           generate_release_notes: false
-          files: |
-            release/assets/*
+          files: release/assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Print Release Summary
         run: |
-          echo ""
-          echo "🎉 Release v${{ steps.version.outputs.version }} created successfully!"
-          echo ""
-          echo "🔗 Release URL: https://github.com/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.version }}"
-          echo ""
-          echo "📋 Release Assets:"
-          find release/assets -type f -exec echo "   - {}" \; 2>/dev/null || echo "   (none)"
-          echo ""
+          echo "Desktop release v${{ needs.version.outputs.version }} published"
+          echo "https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}"
+          find release/assets -maxdepth 1 -type f -print
