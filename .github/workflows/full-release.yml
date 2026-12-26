@@ -100,11 +100,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle', '**/gradle.lockfile') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle', 'android/gradle.lockfile') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
       - name: Build Android APK
+        working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease
@@ -112,7 +113,8 @@ jobs:
       - name: Locate APK
         id: apk_path
         run: |
-          APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -1)
+          test -n "$APK_PATH"
           echo "path=$APK_PATH" >> $GITHUB_OUTPUT
           echo "name=$(basename "$APK_PATH")" >> $GITHUB_OUTPUT
           echo "✓ APK: $APK_PATH"
@@ -157,14 +159,16 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
-          key: ${{ runner.os }}-spm-${{ hashFiles('Project.swift', '.package.resolved') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('ios/Project.swift', 'ios/.package.resolved') }}
           restore-keys: |
             ${{ runner.os }}-spm-
 
       - name: Generate Project
+        working-directory: ios
         run: tuist generate --no-open
 
       - name: Build iOS App
+        working-directory: ios
         run: |
           set -o pipefail
           xcodebuild build \
@@ -180,7 +184,7 @@ jobs:
         with:
           name: ios-build-info-${{ steps.version.outputs.version }}
           path: |
-            build/DerivedData
+            ios/build/DerivedData
           retention-days: 7
 
   # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -233,21 +237,8 @@ jobs:
             test -f public/zephra.ico && echo "✓ Windows ICO created"
           fi
 
-          # macOS .icns
-          if [ -f public/icon-512.png ]; then
-            rm -rf zephra.iconset && mkdir -p zephra.iconset
-            sips -z 16 16     public/icon-512.png --out zephra.iconset/icon_16x16.png 2>/dev/null || true
-            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_16x16@2x.png 2>/dev/null || true
-            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_32x32.png 2>/dev/null || true
-            sips -z 64 64     public/icon-512.png --out zephra.iconset/icon_32x32@2x.png 2>/dev/null || true
-            sips -z 128 128   public/icon-512.png --out zephra.iconset/icon_128x128.png 2>/dev/null || true
-            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_128x128@2x.png 2>/dev/null || true
-            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_256x256.png 2>/dev/null || true
-            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_256x256@2x.png 2>/dev/null || true
-            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_512x512.png 2>/dev/null || true
-            iconutil -c icns zephra.iconset -o public/zephra.icns 2>/dev/null || true
-            test -f public/zephra.icns && echo "✓ macOS ICNS created"
-          fi
+          # Pake can use the PNG directly for macOS packaging on Linux.
+          test -f public/icon-512.png
 
       - name: Create Pake Config
         run: |
@@ -297,7 +288,7 @@ jobs:
                 },
               },
               macos: {
-                icon: 'public/zephra.icns',
+                icon: 'public/icon-512.png',
                 bundleIdentifier: 'co.fixarestudio.zephra',
                 appCategory: 'public.app-category.business',
                 dmg: {
@@ -337,7 +328,7 @@ jobs:
       - name: Build Desktop Apps (All Platforms)
         run: |
           echo "🔨 Building desktop apps with Pake..."
-          pake build --platform all --output release/desktop 2>&1 || true
+          pake build --platform all --output release/desktop
 
           echo "📦 Build output:"
           find release -type f 2>/dev/null | sort || echo "(no files found)"
