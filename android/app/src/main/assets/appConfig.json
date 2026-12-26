@@ -110,8 +110,8 @@
         {
           "id": 11,
           "routes": "accounts.google.com/**",
-          "mode": "internal",
-          "label": "Google OAuth",
+          "mode": "appbrowser",
+          "label": "Google OAuth (external - keeps Google session)",
           "pagesToTrigger": "custom"
         },
         {
@@ -145,8 +145,8 @@
         {
           "id": 1,
           "routes": "accounts.google.com/**",
-          "mode": "internal",
-          "label": "Google OAuth popup",
+          "mode": "appbrowser",
+          "label": "Google OAuth popup (external)",
           "pagesToTrigger": "custom"
         },
         {
