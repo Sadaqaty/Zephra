@@ -229,7 +229,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          // Return to the exact page the buyer started from.
+          // Return to the exact page the buyer started from. On mobile WebView,
+          // accounts.google.com opens internally (appConfig rule) so the OAuth
+          // session cookie persists in the app's webview.
           redirectTo: `${window.location.origin}${window.location.pathname}`,
         },
       });
