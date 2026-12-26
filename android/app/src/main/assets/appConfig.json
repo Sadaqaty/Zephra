@@ -109,6 +109,27 @@
         },
         {
           "id": 11,
+          "routes": "accounts.google.com/**",
+          "mode": "internal",
+          "label": "Google OAuth",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 12,
+          "routes": "**.google.com/o/oauth2/**",
+          "mode": "internal",
+          "label": "Google OAuth endpoints",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 13,
+          "routes": "**.supabase.co/**",
+          "mode": "internal",
+          "label": "Supabase Auth",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 14,
           "routes": "**",
           "mode": "appbrowser",
           "label": "All Other Links",
@@ -120,7 +141,43 @@
     "iosPullToRefresh": false,
     "newWindowRules": {
       "active": true,
-      "rules": []
+      "rules": [
+        {
+          "id": 1,
+          "routes": "accounts.google.com/**",
+          "mode": "internal",
+          "label": "Google OAuth popup",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 2,
+          "routes": "**.google.com/o/oauth2/**",
+          "mode": "internal",
+          "label": "Google OAuth endpoint popup",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 3,
+          "routes": "**.supabase.co/**",
+          "mode": "internal",
+          "label": "Supabase Auth popup",
+          "pagesToTrigger": "custom"
+        },
+        {
+          "id": 4,
+          "routes": "**.fixarestudio.com/**",
+          "mode": "internal",
+          "label": "App domain popup",
+          "pagesToTrigger": "domain"
+        },
+        {
+          "id": 5,
+          "routes": "**",
+          "mode": "appbrowser",
+          "label": "All Other Links",
+          "pagesToTrigger": "all"
+        }
+      ]
     },
     "androidShowOfflinePage": true,
     "iosShowOfflinePage": true,
