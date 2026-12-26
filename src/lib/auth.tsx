@@ -226,12 +226,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   const signInWithGoogle = useCallback(async (): Promise<AuthResult> => {
     try {
+      // Detect desktop app (Pake) - custom URL scheme protocol, not http/https
+      const isDesktopApp = window.location.protocol !== 'http:' &&
+        window.location.protocol !== 'https:';
+
+      if (isDesktopApp) {
+        // Desktop app flow: open Google consent in external browser so the
+        // user's Google account session cookies are available, then redirect
+        // back to the desktop app via zephra:// custom URL scheme.
+        const redirectUri = `${window.location.origin}/auth/oauth-callback`;
+        const clientId = '1094367817253-3odcpgs07sb8njhi28drbgevqe5v0057.apps.googleusercontent.com';
+        const googleOAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&access_type=offline&scope=openid%20email%20profile&prompt=consent`;
+
+        // Try to open in external browser first
+        const opened = window.open(googleOAuthUrl, '_blank');
+
+        // If window.open didn't navigate away (some webviews don't support
+        // external links), fall back to navigating in the webview itself.
+        // The webview will load Google consent, user logs in, Google redirects
+        // to zephra://auth/callback which launches the desktop app.
+        if (!opened || opened.closed) {
+          window.location.href = googleOAuthUrl;
+        }
+
+        return { ok: true };
+      }
+
+      // Web / mobile WebView flow: use Supabase OAuth which handles the
+      // redirect internally. accounts.google.com opens internally on mobile
+      // WebView (appConfig rule) so OAuth session cookies persist.
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          // Return to the exact page the buyer started from. On mobile WebView,
-          // accounts.google.com opens internally (appConfig rule) so the OAuth
-          // session cookie persists in the app's webview.
           redirectTo: `${window.location.origin}${window.location.pathname}`,
         },
       });

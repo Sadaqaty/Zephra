@@ -7,7 +7,9 @@ import { PurchasedLeadsDashboard } from './components/dashboard/PurchasedLeadsDa
 import { CheckoutModal, type CheckoutInput } from './components/checkout/CheckoutModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { ResetPage } from './components/auth/ResetPage';
+import { OAuthCallback } from './components/auth/OAuthCallback';
 import { AuthProvider, useAuth } from './lib/auth';
+import { supabase } from './lib/supabase';
 import { LegalPage, type LegalDoc } from './components/legal/LegalPage';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
@@ -19,7 +21,7 @@ const PATHS: Record<Tab, string> = {
 };
 
 /** Standalone auth pages (rendered chrome-free, outside the tab system). */
-const AUTH_PATHS: string[] = ['/reset-password'];
+const AUTH_PATHS: string[] = ['/reset-password', '/auth/oauth-callback'];
 
 function tabFromPath(pathname: string): Tab {
   if (pathname.startsWith('/explorer')) return 'explorer';
@@ -89,6 +91,37 @@ function AppShell() {
         window.location.href = `${window.location.origin}/reset-password${hash}`;
       }
     }
+  }, []);
+
+  // Handle zephra://auth/callback from desktop app deep link.
+  // When the desktop app is launched via zephra://auth/callback#access_token=...,
+  // extract the token and establish the Supabase session.
+  useEffect(() => {
+    const handleDesktopCallback = async () => {
+      const href = window.location.href || '';
+      if (!href.startsWith('zephra://auth/callback')) return;
+
+      try {
+        const hash = href.split('#')[1] || '';
+        const params = new URLSearchParams(hash);
+        const accessToken = params.get('access_token');
+        const refreshToken = params.get('refresh_token');
+
+        if (!accessToken) return;
+
+        await supabase.auth.setSession({
+          access_token: accessToken,
+          ...(refreshToken ? { refresh_token: refreshToken } : {}),
+        } as { access_token: string; refresh_token: string });
+
+        // Redirect to explorer once session is established
+        window.location.replace('/explorer');
+      } catch (err) {
+        console.error('Desktop OAuth callback failed:', err);
+      }
+    };
+
+    void handleDesktopCallback();
   }, []);
 
   const openAuth = useCallback((mode: 'signin' | 'signup' = 'signin') => {
@@ -195,7 +228,11 @@ function AppShell() {
               Restoring session…
             </div>
           ) : authPage ? (
-            <ResetPage />
+            window.location.pathname.startsWith('/auth/oauth-callback') ? (
+              <OAuthCallback />
+            ) : (
+              <ResetPage />
+            )
           ) : doc ? (
             <LegalPage doc={doc} />
           ) : tab === 'landing' ? (
