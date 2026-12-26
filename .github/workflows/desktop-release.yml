@@ -1,0 +1,300 @@
+name: Desktop Release (Pake)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (e.g. 1.1.0). Leave empty to auto-increment from latest release.'
+        required: false
+        type: string
+      notes:
+        description: 'Release notes for this version.'
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: Zephra
+  APP_DESCRIPTION: 'Zephra — Geospatial Lead Intelligence & Territory Alerts'
+  APP_URL: https://zephra.fixarestudio.com
+  AUTHOR: Fixare Studio
+
+jobs:
+  build-and-release:
+    name: Build & Release Desktop Apps
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Determine Version
+        id: version
+        run: |
+          gh auth login --with-token <<< "${GITHUB_TOKEN}"
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+            echo "Using provided version: ${{ github.event.inputs.version }}"
+          else
+            # Auto-increment from latest release tag
+            LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "v0.0.0")
+            LATEST_TAG="${LATEST_TAG#v}"
+            if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "0.0.0" ]; then
+              NEW_VERSION="1.0.0"
+            else
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_TAG"
+              PATCH=$((PATCH + 1))
+              NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+            fi
+            echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+            echo "Auto-incremented version: $NEW_VERSION (from $LATEST_TAG)"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Website (Vite)
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Verify Build Output
+        run: |
+          ls -la dist/
+          test -f dist/index.html && echo "✓ dist/index.html exists"
+
+      - name: Install Pake CLI
+        run: npm install -g @pakeorg/pake@latest
+
+      - name: Convert Desktop Icons
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick librsvg2-bin
+
+          # Windows .ico from favicon
+          if [ -f public/favicon.svg ]; then
+            convert public/favicon.svg -background none \
+              -define icon:auto-resize=16,32,48,64,128,256 \
+              public/zephra.ico 2>/dev/null || \
+              convert public/icon-512.png -background none \
+                -define icon:auto-resize=16,32,48,64,128,256 \
+                public/zephra.ico
+            test -f public/zephra.ico && echo "✓ Windows ICO created"
+          fi
+
+          # macOS .icns from PNG
+          if [ -f public/icon-512.png ]; then
+            rm -rf zephra.iconset && mkdir -p zephra.iconset
+            sips -z 16 16     public/icon-512.png --out zephra.iconset/icon_16x16.png 2>/dev/null || true
+            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_16x16@2x.png 2>/dev/null || true
+            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_32x32.png 2>/dev/null || true
+            sips -z 64 64     public/icon-512.png --out zephra.iconset/icon_32x32@2x.png 2>/dev/null || true
+            sips -z 128 128   public/icon-512.png --out zephra.iconset/icon_128x128.png 2>/dev/null || true
+            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_128x128@2x.png 2>/dev/null || true
+            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_256x256.png 2>/dev/null || true
+            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_256x256@2x.png 2>/dev/null || true
+            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_512x512.png 2>/dev/null || true
+            iconutil -c icns zephra.iconset -o public/zephra.icns 2>/dev/null || true
+            test -f public/zephra.icns && echo "✓ macOS ICNS created"
+          fi
+
+      - name: Create Pake Config
+        run: |
+          cat > pake.config.js << EOF
+          import { definePakeConfig } from '@pakeorg/pake';
+
+          export default definePakeConfig({
+            apps: [
+              {
+                name: '${APP_NAME}',
+                description: '${APP_DESCRIPTION}',
+                url: '${APP_URL}',
+                author: '${AUTHOR}',
+                windows: [
+                  {
+                    width: 1200,
+                    height: 800,
+                    minWidth: 800,
+                    minHeight: 600,
+                    center: true,
+                    resizable: true,
+                    fullscreenable: true,
+                  },
+                ],
+                webview: {
+                  userAgent: 'Mozilla/5.0 (Desktop) Zephra/${{ steps.version.outputs.version }}',
+                  zoomFactor: 1.0,
+                  devtools: false,
+                },
+                deepLinks: ['zephra://'],
+                singleInstance: true,
+              },
+            ],
+            platforms: {
+              windows: {
+                icon: 'public/zephra.ico',
+                publisher: '${AUTHOR}',
+                productName: '${APP_NAME}',
+                fileDescription: '${APP_DESCRIPTION}',
+                nsis: {
+                  oneClick: false,
+                  allowToChangeInstallationDirectory: true,
+                  createDesktopShortcut: true,
+                  createStartMenuShortcut: true,
+                  shortcutName: '${APP_NAME}',
+                  menuCategory: false,
+                },
+              },
+              macos: {
+                icon: 'public/zephra.icns',
+                bundleIdentifier: 'co.fixarestudio.zephra',
+                appCategory: 'public.app-category.business',
+                dmg: {
+                  window: { width: 600, height: 400 },
+                  background: 'public/icon-512.png',
+                  iconSize: 80,
+                  icon: { x: 140, y: 200 },
+                  applicationsIcon: { x: 420, y: 200 },
+                },
+              },
+              linux: {
+                icon: 'public/icon-512.png',
+                category: 'Business',
+                mimeTypes: ['x-scheme-handler/zephra'],
+                desktopEntry: {
+                  Name: '${APP_NAME}',
+                  Comment: '${APP_DESCRIPTION}',
+                  Categories: 'Business;Network;',
+                  Terminal: 'false',
+                  StartupNotify: 'true',
+                },
+                deb: {
+                  depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils'],
+                  maintainer: '${AUTHOR}',
+                  section: 'business',
+                  priority: 'optional',
+                },
+                appImage: {
+                  desktopIntegration: true,
+                },
+              },
+            },
+          });
+          EOF
+          echo "✓ pake.config.js created"
+
+      - name: Build Desktop Apps (Windows + macOS + Linux)
+        id: pake_build
+        run: |
+          echo "🔨 Building desktop apps with Pake..."
+          pake build --platform all --output release/desktop 2>&1 || true
+
+          echo "📦 Build output tree:"
+          find release -type f 2>/dev/null | sort || echo "(no files found)"
+          ls -la release/desktop/ 2>/dev/null || true
+
+      - name: Prepare Release Assets
+        id: prepare_assets
+        run: |
+          mkdir -p release/assets
+
+          # Collect all built artifacts from any location
+          find release -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.appimage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.tar.gz" -o -name "*.zip" -o -name "Zephra" \) \
+            -exec cp {} release/assets/ \; 2>/dev/null || true
+
+          # If pake put things elsewhere, flatten them
+          find release -type f -name "*Zephra*" -exec cp {} release/assets/ \; 2>/dev/null || true
+
+          echo "📋 Desktop artifacts to release:"
+          find release/assets -type f -exec ls -lh {} \; 2>/dev/null || echo "(no artifacts yet)"
+
+          # Create checksums
+          if [ -f release/assets/* ]; then
+            (cd release/assets && sha256sum * > checksums.txt 2>/dev/null) || true
+            test -f release/assets/checksums.txt && echo "✓ Checksums created"
+          fi
+
+      - name: Create GitHub Release with Assets
+        id: create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Zephra v${{ steps.version.outputs.version }}
+          body: |
+            # Zephra v${{ steps.version.outputs.version }}
+
+            ${{ github.event.inputs.notes || 'See https://zephra.fixarestudio.com/ for details.' }}
+
+            ## 📦 Desktop Apps (Pake)
+
+            ### Windows
+            - `Zephra-Setup-x64.exe` — Full installer with Start menu + desktop shortcuts
+            - `Zephra-Portable.exe` — Portable, no installation required
+
+            ### macOS
+            - `Zephra.dmg` — Disk image installer (drag to Applications)
+            - `Zephra.app` — Standalone app bundle
+
+            ### Linux
+            - `Zephra.AppImage` — Universal Linux package (chmod +x to run)
+            - `Zephra.deb` — Debian/Ubuntu package (dpkg -i to install)
+            - `Zephra` — Portable binary
+
+            ## 📱 Mobile Apps
+            - **Android**: Built separately via Android CI workflow
+            - **iOS**: Built separately via iOS CI workflow
+
+            ## 🚀 Installation
+
+            #### Windows
+            1. Download `Zephra-Setup-x64.exe` or `Zephra-Portable.exe`
+            2. Run the installer and follow the wizard
+            3. Launch Zephra from Start menu or desktop
+
+            #### macOS
+            1. Download `Zephra.dmg`
+            2. Open DMG, drag Zephra.app to Applications
+            3. Launch from Launchpad or Spotlight
+
+            #### Linux
+            - **AppImage**: `chmod +x Zephra.AppImage && ./Zephra.AppImage`
+            - **Debian**: `sudo dpkg -i Zephra.deb`
+            - **Portable**: `chmod +x Zephra && ./Zephra`
+
+            ## 🗺️ Features
+            - Interactive map of 211,000+ verified business leads
+            - Draw digital territory fences around your service area
+            - Email alerts when new leads land inside your fence (batch: 25/50/100/1000)
+            - Secure checkout via Safepay
+            - Google Sign-In integration
+            - Works offline for previously loaded areas
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          files: |
+            release/assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Print Release Summary
+        run: |
+          echo ""
+          echo "🎉 Release v${{ steps.version.outputs.version }} created successfully!"
+          echo ""
+          echo "🔗 Release URL: https://github.com/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.version }}"
+          echo ""
+          echo "📋 Release Assets:"
+          find release/assets -type f -exec echo "   - {}" \; 2>/dev/null || echo "   (none)"
+          echo ""

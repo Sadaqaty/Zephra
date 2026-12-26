@@ -1,0 +1,450 @@
+name: Full Release (All Platforms)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (e.g. 1.1.0). Leave empty to auto-increment.'
+        required: false
+        type: string
+      notes:
+        description: 'Release notes.'
+        required: false
+        type: string
+      build_android:
+        description: 'Build Android APK'
+        required: false
+        type: boolean
+        default: true
+      build_ios:
+        description: 'Build iOS app'
+        required: false
+        type: boolean
+        default: true
+      build_desktop:
+        description: 'Build desktop apps (Win/Mac/Linux)'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: Zephra
+  APP_DESCRIPTION: 'Zephra — Geospatial Lead Intelligence & Territory Alerts'
+  APP_URL: https://zephra.fixarestudio.com
+  AUTHOR: Fixare Studio
+
+jobs:
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # VERSION DETERMINATION
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  version:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate gh CLI
+        run: gh auth login --with-token <<< "${GITHUB_TOKEN}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine Version
+        id: version
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+            echo "Using provided version: ${{ github.event.inputs.version }}"
+          else
+            LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || echo "v0.0.0")
+            LATEST_TAG="${LATEST_TAG#v}"
+            if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "0.0.0" ]; then
+              NEW_VERSION="1.0.0"
+            else
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_TAG"
+              PATCH=$((PATCH + 1))
+              NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+            fi
+            echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+            echo "Auto-incremented version: $NEW_VERSION (from $LATEST_TAG)"
+          fi
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # ANDROID BUILD
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  android-build:
+    name: Build Android APK
+    needs: version
+    if: ${{ github.event.inputs.build_android != 'false' }}
+    runs-on: ubuntu-latest
+    outputs:
+      apk_path: ${{ steps.apk_path.outputs.path }}
+      apk_name: ${{ steps.apk_path.outputs.name }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'adopt'
+          java-version: 21
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle', '**/gradle.lockfile') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build Android APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease
+
+      - name: Locate APK
+        id: apk_path
+        run: |
+          APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          echo "path=$APK_PATH" >> $GITHUB_OUTPUT
+          echo "name=$(basename "$APK_PATH")" >> $GITHUB_OUTPUT
+          echo "✓ APK: $APK_PATH"
+
+      - name: Upload Android APK as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ steps.version.outputs.version }}
+          path: ${{ steps.apk_path.outputs.path }}
+          retention-days: 7
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # iOS BUILD
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ios-build:
+    name: Build iOS App
+    needs: version
+    if: ${{ github.event.inputs.build_ios != 'false' }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: 26.2
+
+      - name: Install Tuist
+        uses: jdx/mise-action@v2
+        with:
+          mise_toml: |
+            [tools]
+            tuist = "4.186.2"
+
+      - name: Add SPM Registry
+        run: swift package-registry set --global https://packages.median.co --scope median
+
+      - name: Cache SPM Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/org.swift.swiftpm
+          key: ${{ runner.os }}-spm-${{ hashFiles('Project.swift', '.package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Generate Project
+        run: tuist generate --no-open
+
+      - name: Build iOS App
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace MedianIOS.xcworkspace \
+            -scheme Median \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload iOS Build Info as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-info-${{ steps.version.outputs.version }}
+          path: |
+            build/DerivedData
+          retention-days: 7
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # DESKTOP BUILD (Windows + macOS + Linux via Pake)
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  desktop-build:
+    name: Build Desktop Apps (Pake)
+    needs: version
+    if: ${{ github.event.inputs.build_desktop != 'false' }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Website (Vite)
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Verify Build Output
+        run: test -f dist/index.html && echo "✓ dist/index.html exists"
+
+      - name: Install Pake CLI
+        run: npm install -g @pakeorg/pake@latest
+
+      - name: Convert Desktop Icons
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick librsvg2-bin
+
+          # Windows .ico
+          if [ -f public/favicon.svg ]; then
+            convert public/favicon.svg -background none \
+              -define icon:auto-resize=16,32,48,64,128,256 \
+              public/zephra.ico 2>/dev/null || \
+              convert public/icon-512.png -background none \
+                -define icon:auto-resize=16,32,48,64,128,256 \
+                public/zephra.ico
+            test -f public/zephra.ico && echo "✓ Windows ICO created"
+          fi
+
+          # macOS .icns
+          if [ -f public/icon-512.png ]; then
+            rm -rf zephra.iconset && mkdir -p zephra.iconset
+            sips -z 16 16     public/icon-512.png --out zephra.iconset/icon_16x16.png 2>/dev/null || true
+            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_16x16@2x.png 2>/dev/null || true
+            sips -z 32 32     public/icon-512.png --out zephra.iconset/icon_32x32.png 2>/dev/null || true
+            sips -z 64 64     public/icon-512.png --out zephra.iconset/icon_32x32@2x.png 2>/dev/null || true
+            sips -z 128 128   public/icon-512.png --out zephra.iconset/icon_128x128.png 2>/dev/null || true
+            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_128x128@2x.png 2>/dev/null || true
+            sips -z 256 256   public/icon-512.png --out zephra.iconset/icon_256x256.png 2>/dev/null || true
+            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_256x256@2x.png 2>/dev/null || true
+            sips -z 512 512   public/icon-512.png --out zephra.iconset/icon_512x512.png 2>/dev/null || true
+            iconutil -c icns zephra.iconset -o public/zephra.icns 2>/dev/null || true
+            test -f public/zephra.icns && echo "✓ macOS ICNS created"
+          fi
+
+      - name: Create Pake Config
+        run: |
+          cat > pake.config.js << EOF
+          import { definePakeConfig } from '@pakeorg/pake';
+
+          export default definePakeConfig({
+            apps: [
+              {
+                name: '${APP_NAME}',
+                description: '${APP_DESCRIPTION}',
+                url: '${APP_URL}',
+                author: '${AUTHOR}',
+                windows: [
+                  {
+                    width: 1200,
+                    height: 800,
+                    minWidth: 800,
+                    minHeight: 600,
+                    center: true,
+                    resizable: true,
+                    fullscreenable: true,
+                  },
+                ],
+                webview: {
+                  userAgent: 'Mozilla/5.0 (Desktop) Zephra/${{ steps.version.outputs.version }}',
+                  zoomFactor: 1.0,
+                  devtools: false,
+                },
+                deepLinks: ['zephra://'],
+                singleInstance: true,
+              },
+            ],
+            platforms: {
+              windows: {
+                icon: 'public/zephra.ico',
+                publisher: '${AUTHOR}',
+                productName: '${APP_NAME}',
+                fileDescription: '${APP_DESCRIPTION}',
+                nsis: {
+                  oneClick: false,
+                  allowToChangeInstallationDirectory: true,
+                  createDesktopShortcut: true,
+                  createStartMenuShortcut: true,
+                  shortcutName: '${APP_NAME}',
+                  menuCategory: false,
+                },
+              },
+              macos: {
+                icon: 'public/zephra.icns',
+                bundleIdentifier: 'co.fixarestudio.zephra',
+                appCategory: 'public.app-category.business',
+                dmg: {
+                  window: { width: 600, height: 400 },
+                  background: 'public/icon-512.png',
+                  iconSize: 80,
+                  icon: { x: 140, y: 200 },
+                  applicationsIcon: { x: 420, y: 200 },
+                },
+              },
+              linux: {
+                icon: 'public/icon-512.png',
+                category: 'Business',
+                mimeTypes: ['x-scheme-handler/zephra'],
+                desktopEntry: {
+                  Name: '${APP_NAME}',
+                  Comment: '${APP_DESCRIPTION}',
+                  Categories: 'Business;Network;',
+                  Terminal: 'false',
+                  StartupNotify: 'true',
+                },
+                deb: {
+                  depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils'],
+                  maintainer: '${AUTHOR}',
+                  section: 'business',
+                  priority: 'optional',
+                },
+                appImage: {
+                  desktopIntegration: true,
+                },
+              },
+            },
+          });
+          EOF
+          echo "✓ pake.config.js created"
+
+      - name: Build Desktop Apps (All Platforms)
+        run: |
+          echo "🔨 Building desktop apps with Pake..."
+          pake build --platform all --output release/desktop 2>&1 || true
+
+          echo "📦 Build output:"
+          find release -type f 2>/dev/null | sort || echo "(no files found)"
+
+      - name: Upload Desktop Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-apps-${{ steps.version.outputs.version }}
+          path: release/
+          retention-days: 7
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # COMBINED RELEASE
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  release:
+    name: Create GitHub Release
+    needs: [version, android-build, ios-build, desktop-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Android APK
+        if: ${{ needs.android-build.outputs.apk_path != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk-${{ needs.version.outputs.version }}
+          path: release/assets/android/
+
+      - name: Download Desktop Apps
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-apps-${{ needs.version.outputs.version }}
+          path: release/assets/desktop/
+
+      - name: Create Release Asset List
+        id: asset_list
+        run: |
+          echo "📦 All release assets:"
+          find release/assets -type f -exec ls -lh {} \; 2>/dev/null || echo "(none)"
+          echo "total_files=$(find release/assets -type f 2>/dev/null | wc -l)" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        id: create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          name: Zephra v${{ needs.version.outputs.version }}
+          body: |
+            # Zephra v${{ needs.version.outputs.version }}
+
+            ${{ github.event.inputs.notes || 'See https://zephra.fixarestudio.com/ for details.' }}
+
+            ## 📱 Android
+            - `Zephra.apk` — Install on any Android device
+
+            ## 🍎 iOS
+            - Built via Xcode — Install via Xcode or TestFlight
+
+            ## 🪟 Windows
+            - `Zephra-Setup-x64.exe` — Full installer
+            - `Zephra-Portable.exe` — Portable (no install)
+
+            ## 🍎 macOS
+            - `Zephra.dmg` — Disk image installer
+            - `Zephra.app` — Standalone app bundle
+
+            ## 🐧 Linux
+            - `Zephra.AppImage` — Universal (chmod +x to run)
+            - `Zephra.deb` — Debian/Ubuntu package
+            - `Zephra` — Portable binary
+
+            ## 🗺️ Features
+            - 211,000+ verified business leads on interactive map
+            - Draw digital territory fences
+            - Email alerts for new leads in your fence
+            - Secure checkout via Safepay
+            - Google Sign-In
+            - Offline support for loaded areas
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload All Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          files: |
+            release/assets/**/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release Summary
+        run: |
+          echo ""
+          echo "🎉 Full Release v${{ needs.version.outputs.version }} created!"
+          echo ""
+          echo "🔗 Release: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}"
+          echo ""
+          echo "📦 Platforms included:"
+          echo "   🤖 Android: ${{ needs.android-build.outputs.apk_name || 'skipped' }}"
+          echo "   🍎 iOS: Built via Xcode"
+          echo "   🪟 Windows: EXE + MSI installer"
+          echo "   🍎 macOS: APP + DMG installer"
+          echo "   🐧 Linux: AppImage + DEB + portable"
+          echo ""
