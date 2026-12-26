@@ -1,5 +1,8 @@
 name: Desktop Release (Pake)
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
     inputs:
