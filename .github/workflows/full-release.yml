@@ -197,7 +197,7 @@ jobs:
       - name: Upload iOS Build Info as Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-info-${{ steps.version.outputs.version }}
+          name: ios-build-info-${{ needs.version.outputs.version }}
           path: |
             ios/build/DerivedData
           retention-days: 7
@@ -294,7 +294,7 @@ jobs:
       - name: Upload Desktop Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-apps-${{ steps.version.outputs.version }}
+          name: desktop-apps-${{ needs.version.outputs.version }}
           path: release/
           retention-days: 7
 
