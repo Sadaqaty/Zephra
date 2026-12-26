@@ -290,6 +290,8 @@ jobs:
 
           echo "📦 Build output:"
           find release -type f 2>/dev/null | sort || echo "(no files found)"
+          cp -f zephra.deb zephra.AppImage release/desktop/ 2>/dev/null || true
+          find release/desktop -type f -exec ls -lh {} \;
 
       - name: Upload Desktop Artifacts
         uses: actions/upload-artifact@v4

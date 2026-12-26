@@ -131,6 +131,8 @@ jobs:
           echo "📦 Build output tree:"
           find release -type f 2>/dev/null | sort || echo "(no files found)"
           ls -la release/desktop/ 2>/dev/null || true
+          cp -f zephra.deb zephra.AppImage release/desktop/ 2>/dev/null || true
+          find release/desktop -type f -exec ls -lh {} \;
 
       - name: Prepare Release Assets
         id: prepare_assets
