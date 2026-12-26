@@ -35,7 +35,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Determine Version
@@ -74,7 +74,7 @@ jobs:
           test -f dist/index.html && echo "✓ dist/index.html exists"
 
       - name: Install Pake CLI
-        run: npm install -g @pakeorg/pake@latest
+        run: npm install -g pake-cli@3.23.0
 
       - name: Convert Desktop Icons
         run: |
@@ -94,96 +94,23 @@ jobs:
           # Pake can use the PNG directly for macOS packaging on Linux.
           test -f public/icon-512.png
 
-      - name: Create Pake Config
-        run: |
-          cat > pake.config.js << EOF
-          import { definePakeConfig } from '@pakeorg/pake';
-
-          export default definePakeConfig({
-            apps: [
-              {
-                name: '${APP_NAME}',
-                description: '${APP_DESCRIPTION}',
-                url: '${APP_URL}',
-                author: '${AUTHOR}',
-                windows: [
-                  {
-                    width: 1200,
-                    height: 800,
-                    minWidth: 800,
-                    minHeight: 600,
-                    center: true,
-                    resizable: true,
-                    fullscreenable: true,
-                  },
-                ],
-                webview: {
-                  userAgent: 'Mozilla/5.0 (Desktop) Zephra/${{ steps.version.outputs.version }}',
-                  zoomFactor: 1.0,
-                  devtools: false,
-                },
-                deepLinks: ['zephra://'],
-                singleInstance: true,
-              },
-            ],
-            platforms: {
-              windows: {
-                icon: 'public/zephra.ico',
-                publisher: '${AUTHOR}',
-                productName: '${APP_NAME}',
-                fileDescription: '${APP_DESCRIPTION}',
-                nsis: {
-                  oneClick: false,
-                  allowToChangeInstallationDirectory: true,
-                  createDesktopShortcut: true,
-                  createStartMenuShortcut: true,
-                  shortcutName: '${APP_NAME}',
-                  menuCategory: false,
-                },
-              },
-              macos: {
-                icon: 'public/icon-512.png',
-                bundleIdentifier: 'co.fixarestudio.zephra',
-                appCategory: 'public.app-category.business',
-                dmg: {
-                  window: { width: 600, height: 400 },
-                  background: 'public/icon-512.png',
-                  iconSize: 80,
-                  icon: { x: 140, y: 200 },
-                  applicationsIcon: { x: 420, y: 200 },
-                },
-              },
-              linux: {
-                icon: 'public/icon-512.png',
-                category: 'Business',
-                mimeTypes: ['x-scheme-handler/zephra'],
-                desktopEntry: {
-                  Name: '${APP_NAME}',
-                  Comment: '${APP_DESCRIPTION}',
-                  Categories: 'Business;Network;',
-                  Terminal: 'false',
-                  StartupNotify: 'true',
-                },
-                deb: {
-                  depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils'],
-                  maintainer: '${AUTHOR}',
-                  section: 'business',
-                  priority: 'optional',
-                },
-                appImage: {
-                  desktopIntegration: true,
-                },
-              },
-            },
-          });
-          EOF
-          echo "✓ pake.config.js created"
-
-      - name: Build Desktop Apps (Windows + macOS + Linux)
+      - name: Build Desktop App (Linux)
         id: pake_build
         run: |
-          echo "🔨 Building desktop apps with Pake..."
-          pake build --platform all --output release/desktop
+          mkdir -p release/desktop
+          echo "🔨 Building the Linux desktop app with Pake..."
+          pake "${APP_URL}" \
+            --name "${APP_NAME}" \
+            --identifier "co.fixarestudio.zephra" \
+            --icon "public/icon-512.png" \
+            --width 1200 \
+            --height 800 \
+            --min-width 800 \
+            --min-height 600 \
+            --user-agent "Mozilla/5.0 (Desktop) Zephra/${{ steps.version.outputs.version }}" \
+            --app-version "${{ steps.version.outputs.version }}" \
+            --download-dir "$(pwd)/release/desktop" \
+            --json
 
           echo "📦 Build output tree:"
           find release -type f 2>/dev/null | sort || echo "(no files found)"

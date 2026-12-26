@@ -121,9 +121,9 @@ android {
     signingConfigs {
         release {
             storeFile file("../../release.keystore")
-            storePassword "password"
-            keyAlias "release"
-            keyPassword "password"
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "password"
+            keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "release"
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: "password"
         }
         upload {
             storeFile file("../../upload.keystore")
@@ -141,7 +141,9 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-project.txt'
             debuggable project.getProperties().get("enableLogsInRelease").toBoolean()
-            signingConfig signingConfigs.release
+            signingConfig (file("../../release.keystore").exists()
+                ? signingConfigs.release
+                : signingConfigs.debug)
         }
         upload {
             minifyEnabled true
